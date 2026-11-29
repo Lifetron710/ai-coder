@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+/runs/*
+!/runs/.gitkeep
+# To include a chosen demo, add !/runs/<actual-run-id>/ on the next line.
+/runs/*/snapshots/
