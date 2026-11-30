@@ -1,4 +1,6 @@
-# AI Coder dependencies from the shared implementation prompt
+# Author: <STUDENT_1_NAME> | Student ID: <STUDENT_1_ID>
+# Project: SWE 119 AI Coder (swe119-ai-coder)
+# File: requirements.txt - Python dependencies shared by all four parts.
 streamlit>=1.40
 mcp>=1.2
 google-genai>=1.0

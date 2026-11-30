@@ -28,7 +28,7 @@ You are a senior Python engineer helping a 4-person UC Irvine SWE 119 team build
 2. **orchestrator_agent replaces requirement_agent.** It reads the brief, extracts requirement IDs (REQ-01…), assumptions, edge cases, public interface, and DYNAMICALLY breaks the work into tasks (a dependency DAG) that it delegates to a pool of **2–3 parallel `coding_agent` worker instances**. It publishes `build_plan.json` + `build_plan.md`.
 3. **coding_agent (2–3 instances)** implement their assigned tasks in parallel (respecting dependencies), later fix APP_BUG reports.
 4. **testing_agent** writes **≥10 test cases (target 12)**, then runs an **internal test-fix loop** with coding_agent: goal ≥80% of collected tests passing; **max 3 retries** (= initial run + up to 3 repair rounds). If 80% is not reached after 3 retries, the **best-so-far version** (app + tests snapshot) is restored and returned. On every failure the testing_agent must TRIAGE whether the cause is a bug in the **application code** (APP_BUG) or a bad assertion in the **test itself** (TEST_BUG), so coding_agent never chases a hallucinated test.
-5. **Model:** every agent's brain is **Gemini 4 Hydrogen**, model ID read from env `GEMINI_MODEL` (default placeholder `gemini-4-hydrogen` — the team must confirm the exact API model string). Four API keys: `GEMINI_API_KEY_STUDENT_1` … `GEMINI_API_KEY_STUDENT_4`. Usage is **spread across the 4 keys** (round-robin per request, with cooldown/failover on rate limits). Keys are never logged or shown; only labels `student_1`…`student_4`.
+5. **Model:** every agent uses Gemini with the model ID from `GEMINI_MODEL` (default placeholder `gemini-4-hydrogen` — the team must confirm the exact API model string). Each teammate supplies a personal `GEMINI_API_KEY` in their local environment and may supply `GEMINI_API_KEY_BACKUP`. Prefer the primary key whenever it is ready. Log only the labels `primary` and `backup`.
 
 ## Non-negotiable requirements (from both documents)
 - Multi-agent system that communicates through **MCP**; bundled MCP server (stdio) + client; "batteries-included" — runnable using only the README.
@@ -157,10 +157,10 @@ Paths inside the plan are PROJECT-RELATIVE (e.g. `daily_digest/core.py`); add `p
 ## Interface contracts (signatures are binding across parts)
 ```python
 # ai_coder/config.py [P1]
-KEY_ENV_NAMES = ("GEMINI_API_KEY_STUDENT_1", "GEMINI_API_KEY_STUDENT_2", "GEMINI_API_KEY_STUDENT_3", "GEMINI_API_KEY_STUDENT_4")
+KEY_ENV_NAMES = ("GEMINI_API_KEY", "GEMINI_API_KEY_BACKUP")
 @dataclass(frozen=True)
 class Settings:
-    model_id: str; api_keys: tuple[tuple[str, str], ...]   # (("student_1", key), ...) only real keys
+    model_id: str; api_keys: tuple[tuple[str, str], ...]   # configured (label, key) pairs, primary then backup
     repo_root: Path; runs_dir: Path
     min_coding_workers: int = 2; max_coding_workers: int = 3
     min_tests: int = 10; target_tests: int = 12; pass_threshold: float = 0.80
@@ -190,7 +190,7 @@ class NoKeyAvailableError(RuntimeError): ...
 class KeyLease: label: str; key: str; wait_s: float   # caller sleeps wait_s before using
 class KeyPool:
     def __init__(self, keys: Sequence[tuple[str, str]], cooldown_s: float = 30.0, clock: Callable[[], float] = time.monotonic): ...
-    def acquire(self) -> KeyLease            # round-robin over non-disabled keys; skips cooling keys; if all cooling, returns the soonest with wait_s>0; raises NoKeyAvailableError if all disabled
+    def acquire(self) -> KeyLease            # first ready key in priority order, or the soonest to recover with wait_s>0. Raises NoKeyAvailableError if none are usable.
     def mark_rate_limited(self, label: str) -> None
     def mark_invalid(self, label: str) -> None
     def labels(self) -> list[str]
@@ -365,7 +365,7 @@ def ingest_files(files: list[tuple[str, bytes]]) -> tuple[str, list[dict]]   # c
   N = the part's student number. Keep the angle-bracket placeholders.
 - Google-style docstrings on every function, method, and class. Comments explain WHY (design choices), not just what.
 - Type hints everywhere; `from __future__ import annotations`; `pathlib`; `logging` (never `print` except in CLI scripts and the Streamlit app).
-- Never log, display, or write API keys. Only labels `student_1..4`.
+- Never log, display, or write API keys. Use only the labels `primary` and `backup`.
 - Cross-platform (Windows/macOS/Linux): use `sys.executable`, POSIX-style relative artifact paths, UTF-8 everywhere.
 
 ## Output protocol (for every part)
@@ -378,7 +378,7 @@ def ingest_files(files: list[tuple[str, bytes]]) -> tuple[str, list[dict]]   # c
 
 ---
 
-## Part 1: Foundation: config, key rotation, instrumented Gemini client, usage tracking, run store, MCP server and client (Student 1)
+## Part 1: Foundation: config, key failover, instrumented Gemini client, usage tracking, run store, MCP server and client (Student 1)
 
 ````markdown
 [PASTE SHARED CONTEXT ABOVE THIS LINE]
@@ -397,27 +397,25 @@ requirements.txt, .env.example, .gitignore, pytest.ini, runs/.gitkeep (say "empt
 - .env.example (commented):
   ```
   GEMINI_MODEL=gemini-4-hydrogen   # placeholder: confirm exact Gemini 4 Hydrogen model ID
-  GEMINI_API_KEY_STUDENT_1=<STUDENT_1_GEMINI_API_KEY>
-  GEMINI_API_KEY_STUDENT_2=<STUDENT_2_GEMINI_API_KEY>
-  GEMINI_API_KEY_STUDENT_3=<STUDENT_3_GEMINI_API_KEY>
-  GEMINI_API_KEY_STUDENT_4=<STUDENT_4_GEMINI_API_KEY>
+  GEMINI_API_KEY=
+  GEMINI_API_KEY_BACKUP=
   ```
   plus optional overrides for numeric settings (e.g. `AI_CODER_MAX_TEST_RETRIES=3`).
 - .gitignore: `.env`, `__pycache__/`, `.venv/`, `.pytest_cache/`, `runs/*/snapshots/`, `*.pyc`. Do NOT ignore `runs/` itself (a demo run is committed for clean-checkout replay).
 - pytest.ini: `testpaths = tests`, `norecursedirs = runs .git .venv`, `asyncio`-free (tests call `asyncio.run` themselves; do not depend on pytest-asyncio).
 
 ### config.py
-- `load_settings()`: `dotenv.load_dotenv(repo_root/".env")` without overriding real env vars; `repo_root` = parent of the `ai_coder` package. Read the 4 key env vars in order and build `api_keys` with labels `student_1..4`, skipping unset or placeholder values (empty, starting with `<`, or starting with `YOUR` case-insensitive). Optional `AI_CODER_*` env overrides for numeric fields (parse safely; ignore invalid values with a logged warning). If `require_keys` and no keys → `ValueError` with a helpful message naming the env vars. Log a warning if fewer than 4 keys are configured (usage cannot be spread evenly).
+- `load_settings()` loads `.env` from the repository root with `override=False`. Build `api_keys` from the personal primary and optional backup. Skip duplicates, blank values, and placeholders starting with `<` or `YOUR` (case-insensitive). Accept a single configured key. If `require_keys` is true and both are missing, raise `ValueError` naming the variables. Parse optional numeric `AI_CODER_*` overrides and log a warning for invalid values.
 - `scrubbed_env()` as in the contract. It is used by the MCP client (server subprocess) and the runner (generated code).
 
 ### events.py
 `ProgressEvent`, `ProgressCallback`, and `StageError` exactly as in the contract. Add `def emit(cb, event)` that calls `cb` if not None and swallows and logs callback exceptions, so a GUI bug can never kill a run.
 
-### key_pool.py — spreading usage across the 4 student keys
-- Strict round-robin cursor across keys, guarded by `threading.Lock`, so consecutive requests (including concurrent requests from parallel workers) rotate student_1 → 2 → 3 → 4 → 1.
+### key_pool.py — personal primary key and optional backup
+- Guard selection with `threading.Lock`. Prefer the primary for every request, including concurrent worker requests. Use the backup while the primary is missing, cooling down, or disabled. Resume using the primary as soon as it is eligible.
 - `mark_rate_limited`: cooldown = `cooldown_s * 2**(consecutive_429s-1)`, capped at 300 s; reset the counter on the next success (add `mark_success(label)`).
 - `mark_invalid`: permanently disabled for this process (401/403/invalid key).
-- Comment clearly why round-robin is used (even spread across student quotas, which the report must explain).
+- Document the key selection order and how cooldown keeps the backup available for failover.
 
 ### usage.py — model usage tracking (graded; comment heavily)
 - `numApiCalls` += 1 for EVERY request actually sent to the provider: retries, JSON-repair re-asks, and failed requests all count. Comment this rule at the increment site.
@@ -426,7 +424,7 @@ requirements.txt, .env.example, .gitignore, pytest.ini, runs/.gitkeep (say "empt
 - Files written atomically (temp file + `os.replace`) on every `record`:
   - `usage.json`: EXACTLY `{"<model_id>": {"numApiCalls": int, "totalTokens": int}}` — nothing else in this file.
   - `usage_meta.json`: `{"partial": bool, "partial_call_ids": [...], "by_agent": {...}, "calls": [CallRecord dicts]}`.
-  - `key_usage.json`: per label `{"numApiCalls", "totalTokens"}` — demonstrates the spread across student keys.
+  - `key_usage.json`: per label `{"numApiCalls", "totalTokens"}` — records which personal key handled each counted request.
 - Thread-safe (`threading.Lock`). `load()` tolerates missing/corrupt files and returns empty structures.
 
 ### llm_client.py — the ONE instrumented client all agents share
@@ -443,7 +441,7 @@ requirements.txt, .env.example, .gitignore, pytest.ini, runs/.gitkeep (say "empt
   2. Generate a `call_id` (`<agent>-<8 hex>`).
   3. Send, then IMMEDIATELY record a `CallRecord` (success or failure) before deciding anything else.
   4. Log a `llm_call` event to RunLogger (label, status, tokens; never the key, never full prompts — first 200 chars max).
-  5. On rate limit, mark the key and rotate. On an invalid key, disable it and rotate without consuming an attempt more than once per key. On retryable errors, exponential backoff with jitter (1 s, 2 s, 4 s…).
+  5. On a rate limit, mark the key as cooling. On an invalid key, disable it for this pool. Select the highest-priority available key for the next attempt. Use exponential backoff with jitter for transient failures.
   6. On a non-retryable error, raise `LLMError`.
   
   If all attempts fail, raise `LLMError`. If `logger` sees a missing-usage response, log a `usage_partial` event with the call_id.
@@ -477,8 +475,8 @@ CLI that loads settings, prints the model ID and which key LABELS are configured
 
 ### tests/fakes.py and unit tests (offline, no network, no API keys)
 - `FakeTransport(script)`: `script` is either a list of responses or a callable `(agent_hint_from_system_instruction, prompt) -> str | TransportError`. Supports configurable usage numbers, a `None`-usage mode, and failure injection. It records which api_key labels were used.
-- test_key_pool: round-robin order; cooldown skip; invalid key disabled; all disabled raises.
-- test_usage: exact usage.json shape; retries counted; missing usage → partial with call_id; `error` not partial; `key_usage` spread across 4 labels after 8 calls.
+- test_key_pool: healthy primary under concurrent load, fallback during cooldown, return to primary after cooldown, invalid key disabled, all disabled raises.
+- test_usage: exact usage.json shape; retries counted; missing usage → partial with call_id; `error` not partial; eight healthy requests all attributed to `primary` in `key_usage.json`, and a rate-limit retry attributed to `backup`.
 - test_mcp: spawn the real server over stdio against a `tmp_path` run dir. Coding role cannot write `project/tests/x.py` (HandoffError). Testing role can. Path traversal `../x` rejected. Read/write round trip. Audit file written. Use `asyncio.run` inside tests.
 
 ## Done criteria
@@ -562,7 +560,7 @@ Also implement `render_build_plan_md` (readable Markdown: summary, requirements 
 
 ## Tests (offline, FakeTransport + real MCP server in tmp run dirs)
 - test_plan_schema: a valid sample plan passes. Duplicate file ownership, a cycle, missing required files, a non-stdlib dependency, and an uncovered "must" REQ each fail with a specific message. Check the `task_waves` order.
-- test_worker_pool: with a 4-task plan (3 independent + 1 integration task depending on all), the fake transport returns valid files per task. Assert `worker_count == 3`, all files written under `project/`, the dependency order respected (the integration task starts after the others), usage counted for each call, and `key_usage` labels rotated. Failure injection → `StageError` with stage "coding" and completed files retained.
+- test_worker_pool: with a 4-task plan (3 independent + 1 integration task depending on all), the fake transport returns valid files per task. Assert `worker_count == 3`, all files written under `project/`, the dependency order respected (the integration task starts after the others), usage counted for each call, and healthy calls attributed to `primary` in `key_usage.json`. Failure injection → `StageError` with stage "coding" and completed files retained.
 
 ## Done criteria
 `python -m pytest -q` passes offline, including the Part 1 tests.
@@ -694,7 +692,7 @@ Always call `tracker.flush()` in `finally`. Include `partial_usage = tracker.is_
 `python scripts/run_project.py <run-id> [--no-save]`: load settings with `require_keys=False` (replay needs no keys), open the run, call `run_project`, and print example output, test summary (collected/passed/failed/errors, pass %, threshold met), and failure details. Exit with `ExecutionResult.exit_code`. Clear error if the run ID doesn't exist (list the available runs).
 
 ## Tests (offline)
-- test_runner: build a tiny project in tmp_path (package + example.py + 10 tests, 8 passing). Assert the summary counts, pass_rate 0.8, credentials absent in the child env (a test prints `os.environ` keys and checks that `GEMINI_API_KEY_STUDENT_1`, set in the parent, is missing), a timeout handled with partial output, and a nonzero exit when the example fails.
+- test_runner: build a tiny project in tmp_path (package + example.py + 10 tests, 8 passing). Assert the summary counts, pass_rate 0.8, credentials absent in the child env (a test prints `os.environ` keys and checks that both `GEMINI_API_KEY` and `GEMINI_API_KEY_BACKUP`, set in the parent, are missing), a timeout handled with partial output, and a nonzero exit when the example fails.
 - test_test_loop: FakeTransport scenario where attempt 0 has 1 TEST_BUG + 2 APP_BUG, triage routes only APP_BUG to coding, the fixed suite passes ≥80% at attempt 1, and the loop stops. A second scenario never reaches 80% → exactly 3 retries, and the best snapshot (not the last) is restored. A third scenario: a triage update that turns a test into `assert True` is rejected by the audit.
 
 ## Done criteria
@@ -728,7 +726,7 @@ app.py, ai_coder/doc_ingest.py, ai_coder/gui_helpers.py, scripts/smoke_e2e.py, t
 `zip_project(project_dir) -> bytes` (excluding caches); `file_language(path)` for `st.code`; `format_command_result`; `load_run_view(run_dir)` → dict with status, plan, files, usage (`UsageTracker.load`), test loop summary, task assignments, execution output, and the last 200 log lines; `worker_table(events)`.
 
 ## app.py (Streamlit; `streamlit run app.py`)
-- `st.set_page_config(page_title="AI Coder", layout="wide")`. Load settings with `require_keys=False`. The sidebar shows the model ID, configured key LABELS (e.g. "student_1 ✓ … student_4 ✗"), and a warning when no keys are configured (Generate disabled). It never shows key values.
+- `st.set_page_config(page_title="AI Coder", layout="wide")`. Load settings with `require_keys=False`. The sidebar shows the model ID, configured key LABELS (e.g. "primary configured, backup optional"), and a warning when no keys are configured (Generate disabled). It never shows key values.
 - **Describe:**
   - `st.file_uploader(accept_multiple_files=True, type=["md","txt","pdf","docx"], on_change=_on_upload, key="uploads")`. The `_on_upload` callback calls `ingest_files` and writes the text into `st.session_state["brief_text"]`. Do this in a callback, not after the text_area is instantiated, which raises a Streamlit error.
   - `st.text_area("Requirements", key="brief_text", height=320)`.
@@ -743,7 +741,7 @@ app.py, ai_coder/doc_ingest.py, ai_coder/gui_helpers.py, scripts/smoke_e2e.py, t
     3. **Tests**: test files + `reports/test_plan.json` (test → REQ IDs) + the latest triage verdicts table.
     4. **Run instructions**: render the project README.md.
     5. **Run example and tests**: button → `run_project(run_dir, settings, save=True)` inside a spinner. Show example output (`st.code`), exit codes, metrics (collected/passed/failed/errors/pass %/threshold met), failure details in expanders, and timeouts flagged.
-    6. **Model usage**: `st.json(usage)` showing the exact usage.json; if partial → `st.warning` listing the partial call IDs ("see run log"); per-key table (student_1..4) and per-agent table; download button for usage.json.
+    6. **Model usage**: `st.json(usage)` showing the exact usage.json; if partial → `st.warning` listing the partial call IDs ("see run log"); per-key table using the labels saved in `key_usage.json` and per-agent table; download button for usage.json.
     7. **Logs**: tail of run_log.jsonl and mcp_audit.jsonl.
   - "Download project (.zip)" button.
 - Wrap rendering in try/except so one broken artifact shows an error box rather than crashing the page.
@@ -752,7 +750,7 @@ app.py, ai_coder/doc_ingest.py, ai_coder/gui_helpers.py, scripts/smoke_e2e.py, t
 It runs the full Coordinator pipeline in a temporary runs dir with a scripted FakeTransport covering the orchestrator plan, 3 coding tasks + integration task, a 12-test suite, one triage round, and one fix. Then it asserts:
 - state is succeeded
 - `usage.json` has the exact shape
-- `key_usage.json` shows ≥2 labels used
+- `key_usage.json` attributes the scripted successful calls to `primary`
 - `execution_output.json` exists
 - `run_project` exit 0
 
@@ -761,7 +759,7 @@ Label it clearly in the output: "FAKE MODEL — for pipeline verification only, 
 ## README.md (root) must cover
 - Overview and architecture diagram (ASCII): GUI → Coordinator → MCP server (per-agent stdio sessions) → orchestrator_agent → 2–3 coding_agent workers → testing_agent ⇄ coding_agent loop → runner.
 - Agent roles table (reads/writes via MCP, permissions, model). MCP tools table. Test-fix loop explanation (≥10 tests, 80%, 3 retries, best-so-far, APP_BUG vs TEST_BUG triage).
-- Installation (venv, `pip install -r requirements.txt`, Python 3.11). Credentials: copy `.env.example` → `.env`, fill `GEMINI_API_KEY_STUDENT_1..4`, confirm `GEMINI_MODEL`; explain round-robin key spreading; `python scripts/check_setup.py --ping`.
+- Installation (venv, `pip install -r requirements.txt`, Python 3.11). Credentials: copy `.env.example` → `.env`, set your personal `GEMINI_API_KEY`, optionally set `GEMINI_API_KEY_BACKUP`, and confirm `GEMINI_MODEL`. Explain primary-first key selection and the optional live check; `python scripts/check_setup.py --ping`.
 - Startup: `streamlit run app.py`.
 - Replay from a clean checkout: `python scripts/run_project.py <demo-run-id>` (no keys needed).
 - Usage tracking: what is counted and how partial is handled.
@@ -798,7 +796,7 @@ Diagnose the root cause, then output ONLY the corrected files in full (same outp
 ## Notes
 
 - **Model ID:** I don't know the exact API string for "Gemini 4 Hydrogen." The prompts use `gemini-4-hydrogen` as a placeholder read from `GEMINI_MODEL`, so confirm the real ID in Google AI Studio and change only `.env`.
-- **Spreading the four keys:** requests rotate through `student_1` to `student_4` one at a time. A key that gets rate-limited is paused for a while, and an invalid key is dropped. `key_usage.json` records how many calls and tokens went to each key, so the report can show the split. `usage.json` keeps exactly the format the course requires.
+- **Personal keys:** Each teammate configures their own Gemini primary key. An optional backup handles requests while the primary is unavailable. `key_usage.json` records per-key totals under `primary` and `backup`. `usage.json` keeps the course-required format.
 - **Retries:** "3 retries maximum" means one initial test run plus up to 3 repair rounds, so at most 4 test runs. If 80% isn't reached, the best version (app and tests together) is restored.
 - **Stopping fake tests from winning:**
   - The testing_agent sorts each failure as an app bug or a bad test, checking against the requirement IDs and working out the expected value itself.
