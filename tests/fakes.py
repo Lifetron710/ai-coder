@@ -38,7 +38,7 @@ class FakeTransport:
         json_mode: bool, temperature: float, max_output_tokens: int, timeout_s: float,
     ) -> RawResponse:
         """Simulate one provider request, recording only its label in the history."""
-        label = self._labels.setdefault(api_key, "primary" if not self._labels else "backup")
+        label = self._labels.setdefault(api_key, f"student_{len(self._labels) + 1}")
         self.key_labels.append(label)
         if callable(self._script):
             reply = self._script(system_instruction, prompt)

@@ -1,4 +1,4 @@
-# PART 2 of 4 — Orchestrator + parallel coding workers (author: Student 2)
+# PART 2 of 4 — Orchestrator + parallel coding workers (author: Minh Tan Do)
 
 Attached: both spec documents. Pasted below this prompt are the Part 1 files: config.py, events.py, llm_client.py, usage.py (signatures), run_store.py, permissions.py, mcp_client.py, tests/fakes.py. Use them exactly. If anything there conflicts with the contracts, report it under "Contract change requests".
 

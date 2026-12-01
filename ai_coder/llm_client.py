@@ -319,7 +319,7 @@ class InstrumentedLLMClient:
                 while lease.wait_s:
                     await asyncio.sleep(lease.wait_s)
                     # Other workers can change availability while this task sleeps.
-                    # Select again so a recovered primary takes priority.
+                    # Re-acquire so another ready key can be selected.
                     lease = self.key_pool.acquire()
             except NoKeyAvailableError:
                 detail = "No usable Gemini API keys remain."
