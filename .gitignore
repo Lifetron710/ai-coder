@@ -1,0 +1,15 @@
+# Author: <STUDENT_1_NAME> | Student ID: <STUDENT_1_ID>
+# Project: SWE 119 AI Coder (swe119-ai-coder)
+# File: .gitignore — Keep secrets, local runs, and intermediate snapshots private.
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+/runs/*
+!/runs/.gitkeep
+# To include a chosen demo, add !/runs/<actual-run-id>/ on the next line.
+/runs/*/snapshots/
