@@ -13,7 +13,12 @@ from pathlib import Path
 
 import dotenv
 
-KEY_ENV_NAMES = ("GEMINI_API_KEY", "GEMINI_API_KEY_BACKUP")
+KEY_ENV_NAMES = (
+    "GEMINI_API_KEY_STUDENT_1",
+    "GEMINI_API_KEY_STUDENT_2",
+    "GEMINI_API_KEY_STUDENT_3",
+    "GEMINI_API_KEY_STUDENT_4",
+)
 _SECRET_MARKERS = ("GEMINI", "GOOGLE", "API_KEY", "TOKEN", "SECRET", "PASSWORD")
 _LOGGER = logging.getLogger(__name__)
 
@@ -78,14 +83,20 @@ def load_settings(require_keys: bool = True) -> Settings:
     """Load repository .env defaults, giving existing process variables precedence."""
     repo_root = Path(__file__).resolve().parents[1]
     dotenv.load_dotenv(repo_root / ".env", override=False)
-    primary, backup = map(_env_value, KEY_ENV_NAMES)
     keys = []
-    if primary:
-        keys.append(("primary", primary))
-    if backup and backup != primary:
-        keys.append(("backup", backup))
+    for index, env_name in enumerate(KEY_ENV_NAMES, start=1):
+        value = _env_value(env_name)
+        if value:
+            keys.append((f"student_{index}", value))
     if require_keys and not keys:
-        raise ValueError("Set GEMINI_API_KEY in the environment or .env. GEMINI_API_KEY_BACKUP is optional.")
+        names = ", ".join(KEY_ENV_NAMES)
+        raise ValueError(f"No Gemini API keys configured. Set one or more of {names} in the environment or .env.")
+    if keys and len(keys) < len(KEY_ENV_NAMES):
+        _LOGGER.warning(
+            "Only %d of %d student API keys configured; usage cannot be spread evenly.",
+            len(keys),
+            len(KEY_ENV_NAMES),
+        )
     return Settings(
         model_id=_env_value("GEMINI_MODEL") or "gemini-4-hydrogen",
         api_keys=tuple(keys), repo_root=repo_root, runs_dir=repo_root / "runs",

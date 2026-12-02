@@ -35,10 +35,10 @@ async def _ping(settings: Settings) -> bool:
             try:
                 await client.generate(
                     agent="setup_check", system_instruction="Reply briefly.",
-                    prompt="Reply OK.", max_output_tokens=16,
+                    prompt="Reply OK.", max_output_tokens=1024,
                 )
             except LLMError as exc:
-                print(f"{label}: failed (call {exc.call_id})")
+                print(f"{label}: failed (call {exc.call_id}): {exc.detail}")
                 success = False
             else:
                 print(f"{label}: OK")
