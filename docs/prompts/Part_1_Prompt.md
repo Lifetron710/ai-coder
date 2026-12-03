@@ -11,9 +11,9 @@ requirements.txt, .env.example, .gitignore, pytest.ini, runs/.gitkeep (say "empt
 - requirements.txt: the packages from the Tech stack (lower bounds only), with a header comment.
 - .env.example (commented):
   ```
-  GEMINI_MODEL=gemini-3.8-flash
-  GEMINI_API_KEY=
-  GEMINI_API_KEY_BACKUP=
+  DEEPSEEK_MODEL=deepseek-flash
+  DEEPSEEK_API_KEY=
+  DEEPSEEK_API_KEY_BACKUP=
   ```
   plus optional overrides for numeric settings (e.g. `AI_CODER_MAX_TEST_RETRIES=3`).
 - .gitignore: `.env`, `__pycache__/`, `.venv/`, `.pytest_cache/`, `runs/*/snapshots/`, `*.pyc`. Do NOT ignore `runs/` itself (a demo run is committed for clean-checkout replay).
@@ -43,14 +43,10 @@ requirements.txt, .env.example, .gitignore, pytest.ini, runs/.gitkeep (say "empt
 - Thread-safe (`threading.Lock`). `load()` tolerates missing/corrupt files and returns empty structures.
 
 ### llm_client.py — the ONE instrumented client all agents share
-- `GeminiTransport.send`: uses `client.aio.models.generate_content` with `GenerateContentConfig` (set `response_mime_type="application/json"` only when `json_mode`), wrapped in `asyncio.wait_for(timeout_s)`. Map exceptions to `TransportError`:
-  - 429 or RESOURCE_EXHAUSTED → rate_limited + retryable
-  - 401/403, or 400 mentioning an API key → invalid_key
-  - 5xx → retryable
-  - other 4xx → not retryable
-  - `asyncio.TimeoutError` / connection errors → retryable + unknown_usage
-  
-  Extract usage from `resp.usage_metadata` defensively (it may be None; fields may be None; `total` falls back to prompt + candidates + thoughts). If `resp.text` is None/empty, treat it as a retryable error with usage still recorded (usage was received).
+- `DeepSeekTransport.send` sends one chat completion within the configured timeout. For JSON requests, set `response_format` to `{"type": "json_object"}` and explicitly request JSON in the messages.
+  - HTTP 429 marks the key as cooling. HTTP 401 and 403 disable the rejected key. HTTP 5xx responses allow a retry.
+  - Timeouts and lost responses allow a retry and mark usage as unknown.
+  - Read `prompt_tokens`, `completion_tokens`, and `total_tokens` from `usage` when present. Fall back to the sum of reported components. Preserve available usage on a blank answer before retrying.
 - `InstrumentedLLMClient.generate`: loop up to `llm_max_attempts`. Each attempt:
   1. Acquire a lease and sleep `wait_s`.
   2. Generate a `call_id` (`<agent>-<8 hex>`).
@@ -61,7 +57,7 @@ requirements.txt, .env.example, .gitignore, pytest.ini, runs/.gitkeep (say "empt
   
   If all attempts fail, raise `LLMError`. If `logger` sees a missing-usage response, log a `usage_partial` event with the call_id.
 - `generate_json`: call `generate(json_mode=True)`; parse by stripping ``` fences and extracting the outermost JSON object/array; run `validator`. If parsing or validation fails, re-ask (counted as a new API call) with the error list and the instruction to return corrected JSON only, up to `max_repairs`. Then raise `LLMError`.
-- Default `key_pool` = `KeyPool(settings.api_keys, settings.key_cooldown_s)`; default `transport` = `GeminiTransport()`.
+- Default `key_pool` = `KeyPool(settings.api_keys, settings.key_cooldown_s)`; default `transport` = `DeepSeekTransport()`.
 
 ### run_store.py
 - `new_run_id()`: local time `YYYYMMDD-HHMMSS-` + `secrets.token_hex(3)`.
@@ -86,7 +82,7 @@ Implement `glob_match` yourself (regex translation: `**/` matches zero or more d
 - `read_optional` returns None when the server reports "not found" (use a recognizable message prefix such as `NOT_FOUND:` raised by the server).
 
 ### scripts/check_setup.py
-CLI that loads settings, prints the model ID and which key LABELS are configured, verifies that `mcp`, `google.genai`, and `streamlit` import, and with `--ping` sends one tiny request per configured key through `InstrumentedLLMClient` with a `UsageTracker(None)` and prints per-label success plus the usage dict. Exits nonzero on failure. Never prints keys.
+CLI that loads settings, prints the model ID and which key LABELS are configured, verifies that `mcp`, `httpx`, and `streamlit` import, and with `--ping` sends one tiny request per configured key through `InstrumentedLLMClient` with a `UsageTracker(None)` and prints per-label success plus the usage dict. Exits nonzero on failure. Never prints keys.
 
 ### tests/fakes.py and unit tests (offline, no network, no API keys)
 - `FakeTransport(script)`: `script` is either a list of responses or a callable `(agent_hint_from_system_instruction, prompt) -> str | TransportError`. Supports configurable usage numbers, a `None`-usage mode, and failure injection. It records which api_key labels were used.

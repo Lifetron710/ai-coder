@@ -14,10 +14,12 @@ from ai_coder.run_store import validate_relative_path
 
 _REQ_ID_RE = re.compile(r"^REQ-\d+$")
 _PACKAGE_RE = re.compile(r"^[a-z][a-z0-9_]*$")
-_VALID_PRIORITIES = frozenset({"must", "should"})
-_VALID_KINDS = frozenset({"function", "class", "method"})
+_VALID_PRIORITIES = ("must", "should")
+_VALID_KINDS = ("function", "class", "method")
 _VALID_SIG_PREFIXES = ("def ", "class ", "async def ")
-_ALLOWED_DEPENDENCIES = frozenset({"pytest"})
+GENERATED_RUNTIME_DEPENDENCIES = frozenset({"mcp", "streamlit"})
+PROJECT_TEST_SCRIPT = "scripts/run_all_tests.py"
+_ALLOWED_DEPENDENCIES = GENERATED_RUNTIME_DEPENDENCIES | {"pytest"}
 _MIN_TASKS = 2
 _MAX_TASKS = 8
 _MIN_TARGET_TESTS = 10
@@ -215,6 +217,8 @@ def validate_build_plan(plan: Any) -> list[str]:
         errors.append(
             f"package {package!r} conflicts with a Python standard library module name."
         )
+    elif package in _ALLOWED_DEPENDENCIES:
+        errors.append(f"package {package!r} conflicts with a supported dependency name.")
     else:
         valid_package = True
 
@@ -361,7 +365,7 @@ def validate_build_plan(plan: Any) -> list[str]:
         if not isinstance(entry_point.get("launch_command"), str) or not entry_point["launch_command"].strip():
             errors.append("entry_point.launch_command must be a non-empty string.")
 
-    # 7. Dependencies must be stdlib-only runtime + pytest for tests.
+    # 7. Plan entries are package names from the supported runtime and test libraries.
     dependencies = plan.get("dependencies")
     if not isinstance(dependencies, list) or not all(isinstance(d, str) for d in dependencies):
         errors.append("dependencies must be a list of package name strings.")
@@ -369,13 +373,14 @@ def validate_build_plan(plan: Any) -> list[str]:
         disallowed = [d for d in dependencies if d not in _ALLOWED_DEPENDENCIES]
         if disallowed:
             errors.append(
-                f"dependencies must be a subset of {{'pytest'}} (stdlib-only runtime); "
+                f"dependencies may include only {', '.join(sorted(_ALLOWED_DEPENDENCIES))}; "
                 f"disallowed: {', '.join(disallowed)}."
             )
 
     # 8. Tasks: count, unique IDs, file ownership, DAG acyclicity, and REQ coverage.
     tasks = plan.get("tasks")
     file_owners: dict[str, str] = {}
+    declared_files: set[str] = set()
     covered_reqs: set[str] = set()
     if not isinstance(tasks, list):
         errors.append("tasks must be a list.")
@@ -402,7 +407,6 @@ def validate_build_plan(plan: Any) -> list[str]:
             if not isinstance(task_files, list) or not task_files:
                 errors.append(f"Task {tid} must own at least one file in 'files'.")
             else:
-                seen_in_task: set[str] = set()
                 for fpath in task_files:
                     ok_path, path_err = _is_valid_project_rel_path(fpath)
                     if not ok_path:
@@ -413,16 +417,15 @@ def validate_build_plan(plan: Any) -> list[str]:
                             f"Task {tid} cannot own test file {fpath!r} (files under 'tests/' belong to testing_agent)."
                         )
                         continue
-                    if fpath in seen_in_task:
-                        errors.append(f"Task {tid} lists duplicate file {fpath!r}.")
-                        continue
-                    seen_in_task.add(fpath)
-                    if fpath in file_owners:
+                    # A single file may have multiple spellings on Windows and macOS.
+                    key = fpath.casefold()
+                    if key in file_owners:
                         errors.append(
-                            f"Duplicate file ownership for {fpath!r}: owned by both {file_owners[fpath]} and {tid}."
+                            f"Duplicate file ownership for {fpath!r}: already listed by {file_owners[key]}."
                         )
                     else:
-                        file_owners[fpath] = tid
+                        file_owners[key] = tid
+                    declared_files.add(fpath)
 
             task_reqs = task.get("req_ids", [])
             if not isinstance(task_reqs, list):
@@ -447,7 +450,7 @@ def validate_build_plan(plan: Any) -> list[str]:
 
     # 9. Required files must all be owned by some task.
     if valid_package:
-        missing_required = [path for path in required_files(plan) if path not in file_owners]
+        missing_required = [path for path in required_files(plan) if path not in declared_files]
         if missing_required:
             errors.append(
                 f"Missing required files not owned by any task: {', '.join(missing_required)}."

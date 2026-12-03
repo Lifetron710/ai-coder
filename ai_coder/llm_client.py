@@ -1,6 +1,6 @@
 # Author: <STUDENT_1_NAME> | Student ID: <STUDENT_1_ID>
 # Project: SWE 119 AI Coder (swe119-ai-coder)
-# File: ai_coder/llm_client.py — Send Gemini requests and account for each attempt.
+# File: ai_coder/llm_client.py — Send DeepSeek requests and account for each attempt.
 """Shared asynchronous model client for all agents in a run."""
 
 from __future__ import annotations
@@ -11,18 +11,16 @@ import random
 import re
 import secrets
 from collections.abc import Callable
-from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Protocol, TYPE_CHECKING
+from typing import Any, Protocol
+
+import httpx
 
 from .config import Settings
 from .key_pool import KeyPool, NoKeyAvailableError
 from .run_store import RunLogger
 from .usage import CallRecord, UsageTracker
-
-if TYPE_CHECKING:
-    from google import genai
 
 
 @dataclass
@@ -67,26 +65,7 @@ class TransportError(Exception):
 
 
 class _RequestBuildError(TransportError):
-    """Local SDK configuration failed before a request could be sent."""
-
-    def __init__(self) -> None:
-        """Omit SDK arguments and headers from the public error message."""
-        super().__init__("Cannot build the Gemini request. Check the SDK, model ID and settings.",
-                         None, False, False, False, False)
-
-
-class _CancelledBeforeSend(asyncio.CancelledError):
-    """A cancelled SDK operation never reached the HTTP transport."""
-
-
-# Each worker may enter the SDK at the same time. wait_for can run it in a
-# child task, so keep a per-call Event inherited through the task context.
-_dispatch_event: ContextVar[asyncio.Event] = ContextVar("gemini_dispatch_event")
-
-
-async def _mark_dispatched(request: Any) -> None:
-    """Mark the HTTP attempt without retaining any of the request or its headers."""
-    _dispatch_event.get().set()
+    """A request could not be built, so it contributes no usage."""
 
 
 class Transport(Protocol):
@@ -100,137 +79,97 @@ class Transport(Protocol):
         ...
 
 
-def _sdk_failure(exc: Exception, dispatched: bool | None) -> TransportError:
-    """Classify SDK failures without propagating their URLs, headers or payloads."""
-    from google.genai import errors
-
-    if isinstance(exc, errors.APIError):
-        code = exc.code
-        description = str(exc).lower().replace("_", " ")
-        limited = code == 429 or "resource exhausted" in description
-        invalid = code in (401, 403) or (code == 400 and "api key" in description)
-        retryable = limited or (isinstance(code, int) and 500 <= code < 600)
-        detail = f"Gemini rejected the request (HTTP {code})."
-        if invalid:
-            detail = f"Gemini rejected the API key (HTTP {code})."
-        return TransportError(detail, code, retryable, limited, invalid, False)
-    if dispatched is False:
-        return _RequestBuildError()
-    if dispatched is None:
-        # SDK versions without HTTP hooks validate both input and output with
-        # Pydantic. An invalid response model or JSON body proves a request ran.
-        bad_response = (isinstance(exc, json.JSONDecodeError)
-                        or "Response" in getattr(exc, "title", ""))
-        if isinstance(exc, (TypeError, ValueError)) and not bad_response:
-            return _RequestBuildError()
-    # The async HTTP backend can lose a response after Gemini receives the
-    # request. In that case the provider may have billed unreported tokens.
-    detail = "Gemini request timed out." if isinstance(exc, TimeoutError) else "Gemini response unavailable."
-    return TransportError(detail, None, True, False, False, True)
+def _http_failure(status: int) -> TransportError:
+    """Classify HTTP rejections without retaining response bodies or headers."""
+    limited = status == 429
+    invalid = status in (401, 403)
+    detail = {
+        401: "DeepSeek rejected the API key.",
+        403: "DeepSeek denied access for this API key.",
+        402: "The DeepSeek account has insufficient balance.",
+    }.get(status, "DeepSeek rejected the request.")
+    return TransportError(f"{detail} (HTTP {status})", status, limited or 500 <= status < 600,
+                          limited, invalid, False)
 
 
-class GeminiTransport:
-    """Reuse one SDK client per key while leaving retries to the instrumented client."""
+def _chat_response(body: dict) -> RawResponse:
+    """Read final content and inclusive token counts from a non-streamed completion."""
+    usage = body.get("usage") or {}
+    counts = [usage.get(name) for name in ("prompt_tokens", "completion_tokens", "total_tokens")]
+    if any(n is not None and (type(n) is not int or n < 0) for n in counts):
+        raise ValueError("Invalid token count.")
+    choices = body.get("choices") or []
+    message = (choices[0].get("message") or {}) if choices else {}
+    content = message.get("content")
+    return RawResponse(content if isinstance(content, str) else "", *counts).require_text()
+
+
+class DeepSeekTransport:
+    """Share an HTTP connection pool, attaching the leased key only to its request."""
 
     def __init__(self) -> None:
-        """Create clients lazily so setup checks without credentials stay offline."""
-        self._clients: dict[str, genai.Client] = {}
-        self._http_client: Any = None
-
-    def _client(self, api_key: str) -> genai.Client:
-        """Cache each authenticated SDK client and share its credential-free HTTP pool."""
-        from google import genai
-        from google.genai import types
-
-        if api_key not in self._clients:
-            options: dict[str, Any] = {}
-            if hasattr(types, "HttpRetryOptions"):
-                options["retry_options"] = types.HttpRetryOptions(attempts=1)
-            if "httpx_async_client" in types.HttpOptions.model_fields:
-                # Use the SDK's public HTTP hook even if its optional aiohttp
-                # backend is installed. This distinguishes local validation from
-                # decoding a malformed response after a billable HTTP attempt.
-                if self._http_client is None:
-                    try:
-                        from httpx import AsyncClient
-                    except ImportError:
-                        from httpx2 import AsyncClient
-                    self._http_client = AsyncClient(event_hooks={"request": [_mark_dispatched]})
-                options["httpx_async_client"] = self._http_client
-            self._clients[api_key] = genai.Client(api_key=api_key, vertexai=False,
-                                                  http_options=types.HttpOptions(**options))
-        return self._clients[api_key]
+        """Open the HTTP client lazily so configuration checks work offline."""
+        self._client: httpx.AsyncClient | None = None
 
     async def aclose(self) -> None:
-        """Release cached SDK clients and their shared HTTP connection pool after a run."""
-        try:
-            for client in self._clients.values():
-                if hasattr(client.aio, "aclose"):
-                    await client.aio.aclose()
-                if hasattr(client, "close"):
-                    client.close()
-        finally:
-            self._clients.clear()
-            if self._http_client is not None:
-                await self._http_client.aclose()
-                self._http_client = None
+        """Release pooled connections after a run."""
+        if self._client is not None:
+            await self._client.aclose()
+            self._client = None
 
     async def send(
         self, *, api_key: str, model_id: str, system_instruction: str, prompt: str,
         json_mode: bool, temperature: float, max_output_tokens: int, timeout_s: float,
     ) -> RawResponse:
-        """Send once with a deadline and retain every available provider counter."""
-        try:
-            from google.genai import types
+        """Send one authenticated chat completion under a single wall-clock deadline."""
+        if json_mode:
+            system_instruction += "\nReturn only valid JSON."
+        payload = {
+            "model": model_id,
+            "messages": [{"role": "system", "content": system_instruction},
+                         {"role": "user", "content": prompt}],
+            "max_tokens": max_output_tokens,
+            "temperature": temperature,
+            # DeepSeek only applies the caller's temperature in non-thinking mode.
+            "thinking": {"type": "disabled"},
+        }
+        if json_mode:
+            payload["response_format"] = {"type": "json_object"}
 
-            config = {"system_instruction": system_instruction, "temperature": temperature,
-                      "max_output_tokens": max_output_tokens}
-            if json_mode:
-                config["response_mime_type"] = "application/json"
-            if "automatic_continuation" in types.GenerateContentConfig.model_fields:
-                # Newer SDKs can issue further requests for continuation tokens.
-                config["automatic_continuation"] = False
-            if timeout_s <= 0:
-                raise ValueError("A positive timeout is required.")
-            request = self._client(api_key).aio.models.generate_content(
-                model=model_id, contents=prompt, config=types.GenerateContentConfig(**config),
+        try:
+            if not model_id.strip() or timeout_s <= 0:
+                raise ValueError("A model ID and positive timeout are required.")
+            if self._client is None:
+                self._client = httpx.AsyncClient()
+            request = self._client.build_request(
+                "POST", "https://api.deepseek.com/chat/completions", json=payload,
+                headers={"Authorization": f"Bearer {api_key}"}, timeout=timeout_s,
             )
         except Exception:
+            # Never chain a credential-bearing exception into a public diagnostic.
             request = None
         if request is None:
-            # Raising outside the handler removes even a sensitive __context__.
-            raise _RequestBuildError()
+            raise _RequestBuildError("Cannot build the DeepSeek request. Check the model ID and settings.",
+                                     None, False, False, False, False)
 
-        dispatched = asyncio.Event()
-        context_token = _dispatch_event.set(dispatched)
         try:
-            response = await asyncio.wait_for(request, timeout=timeout_s)
-        except asyncio.CancelledError:
-            if self._http_client is not None and not dispatched.is_set():
-                raise _CancelledBeforeSend() from None
-            raise
-        except Exception as exc:
-            failure = _sdk_failure(exc, dispatched.is_set() if self._http_client is not None else None)
+            async with asyncio.timeout(timeout_s):
+                response = await self._client.send(request)
+        except (httpx.TimeoutException, TimeoutError):
+            failure = "DeepSeek request timed out."
+        except httpx.RequestError:
+            failure = "DeepSeek response unavailable."
         else:
             failure = None
-        finally:
-            _dispatch_event.reset(context_token)
-        if failure is not None:
-            raise failure
-
-        metadata = getattr(response, "usage_metadata", None)
-        prompt_count = getattr(metadata, "prompt_token_count", None)
-        candidates = getattr(metadata, "candidates_token_count", None)
-        thoughts = getattr(metadata, "thoughts_token_count", None)
-        total = getattr(metadata, "total_token_count", None)
-        if total is None:
-            components = [n for n in (prompt_count, candidates, thoughts) if n is not None]
-            total = sum(components) if components else None
+        if failure:
+            raise TransportError(failure, None, True, False, False, True)
+        if not response.is_success:
+            raise _http_failure(response.status_code)
         try:
-            text = response.text or ""
-        except (AttributeError, ValueError):
-            text = ""
-        return RawResponse(text, prompt_count, candidates, total).require_text()
+            return _chat_response(response.json())
+        except (ValueError, TypeError, AttributeError, KeyError):
+            pass
+        raise TransportError("DeepSeek returned a malformed completion.", None, True, False, False, True)
 
 
 class LLMError(RuntimeError):
@@ -242,6 +181,10 @@ class LLMError(RuntimeError):
         self.call_id = call_id
         self.detail = detail
         super().__init__(f"{agent} ({call_id}): {detail}")
+
+
+class InvalidModelOutput(LLMError):
+    """The provider responded, but its output failed JSON or schema validation."""
 
 
 @dataclass
@@ -277,7 +220,7 @@ class InstrumentedLLMClient:
         self.tracker = tracker
         self.key_pool = key_pool if key_pool is not None else KeyPool(settings.api_keys, settings.key_cooldown_s)
         self.logger = logger
-        self.transport = transport if transport is not None else GeminiTransport()
+        self.transport = transport if transport is not None else DeepSeekTransport()
 
     def _safe_detail(self, message: str, key: str = "") -> str:
         """Redact configured and leased keys before exposing any diagnostic."""
@@ -322,7 +265,7 @@ class InstrumentedLLMClient:
                     # Select again so a recovered primary takes priority.
                     lease = self.key_pool.acquire()
             except NoKeyAvailableError:
-                detail = "No usable Gemini API keys remain."
+                detail = "No usable DeepSeek API keys remain."
                 break
             call_id = f"{agent}-{secrets.token_hex(4)}"
             error = None
@@ -337,8 +280,6 @@ class InstrumentedLLMClient:
             except _RequestBuildError as exc:
                 detail = self._safe_detail(str(exc), lease.key)
                 break
-            except _CancelledBeforeSend:
-                raise
             except asyncio.CancelledError:
                 error = TransportError("Cancelled during model request.", None, False, False, False, True)
                 self._record(agent, call_id, lease.label, attempt, None, error, str(error))
@@ -389,4 +330,4 @@ class InstrumentedLLMClient:
             detail = self._safe_detail("\n".join(problems))
             request = (f"{prompt}\n\nPrevious response:\n{result.text}\n\nErrors:\n{detail}"
                        "\nReturn corrected JSON only.")
-        raise LLMError(agent, result.call_id, detail)
+        raise InvalidModelOutput(agent, result.call_id, detail)

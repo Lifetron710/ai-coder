@@ -19,6 +19,17 @@ from ai_coder.plan_schema import task_waves
 from ai_coder.run_store import RunStore
 
 
+async def _await_workers(tasks: list[asyncio.Task]) -> None:
+    """Join the pool and close every worker session if a sibling or the caller fails."""
+    try:
+        await asyncio.gather(*tasks)
+    except BaseException:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
+
+
 def _merge_overlapping_work_items(work_items: list[dict]) -> list[dict]:
     """Merge fix work items that share any target file so file writes stay serialized.
 
@@ -190,7 +201,7 @@ class CodingWorkerPool:
                 and task_assignments.json are retained.
         """
         # Validate DAG structure up front before spawning MCP subprocesses.
-        task_waves(plan)
+        n_workers = self.worker_count(plan)
         tasks = list(plan.get("tasks") or [])
         tasks_by_id: dict[str, dict] = {t["id"]: t for t in tasks}
         dependents: dict[str, list[str]] = {t["id"]: [] for t in tasks}
@@ -207,7 +218,6 @@ class CodingWorkerPool:
             if in_degree[task["id"]] == 0:
                 ready_queue.put_nowait(task)
 
-        n_workers = self.worker_count(plan)
         total_tasks = len(tasks)
         completed_count = 0
         results: dict[str, list[str]] = {}
@@ -311,53 +321,8 @@ class CodingWorkerPool:
         ]
 
         try:
-            done, pending = await asyncio.wait(
-                worker_tasks,
-                return_when=asyncio.FIRST_EXCEPTION,
-            )
-            first_exc: BaseException | None = None
-            for finished in done:
-                exc = finished.exception()
-                if exc is not None and first_exc is None:
-                    first_exc = exc
-
-            if first_exc is not None:
-                for task_handle in pending:
-                    task_handle.cancel()
-                await asyncio.gather(*worker_tasks, return_exceptions=True)
-            else:
-                # All tasks in `done` succeeded; finish awaiting any remaining workers.
-                while pending:
-                    more_done, pending = await asyncio.wait(
-                        pending,
-                        return_when=asyncio.FIRST_EXCEPTION,
-                    )
-                    for finished in more_done:
-                        exc = finished.exception()
-                        if exc is not None and first_exc is None:
-                            first_exc = exc
-                    if first_exc is not None:
-                        for task_handle in pending:
-                            task_handle.cancel()
-                        await asyncio.gather(*worker_tasks, return_exceptions=True)
-                        break
-        except BaseException:
-            for task_handle in worker_tasks:
-                if not task_handle.done():
-                    task_handle.cancel()
-            await asyncio.gather(*worker_tasks, return_exceptions=True)
-            raise
-        finally:
-            self.store.write_json(
-                "reports/task_assignments.json",
-                {
-                    "worker_count": n_workers,
-                    "completed_tasks": sorted(results.keys()),
-                    "tasks": assignments,
-                },
-            )
-
-        if first_exc is not None:
+            await _await_workers(worker_tasks)
+        except Exception as first_exc:
             if failure_info is not None:
                 tid = failure_info["task_id"]
                 worker_name = failure_info["worker"]
@@ -369,6 +334,16 @@ class CodingWorkerPool:
                 )
                 raise StageError("coding", msg, cause=cause) from cause
             raise StageError("coding", f"Coding worker pool failed: {first_exc}", cause=first_exc) from first_exc
+
+        finally:
+            self.store.write_json(
+                "reports/task_assignments.json",
+                {
+                    "worker_count": n_workers,
+                    "completed_tasks": sorted(results.keys()),
+                    "tasks": assignments,
+                },
+            )
 
         return results
 
@@ -477,30 +452,8 @@ class CodingWorkerPool:
         ]
 
         try:
-            pending = set(worker_tasks)
-            first_exc: BaseException | None = None
-            while pending:
-                done, pending = await asyncio.wait(
-                    pending,
-                    return_when=asyncio.FIRST_EXCEPTION,
-                )
-                for finished in done:
-                    exc = finished.exception()
-                    if exc is not None and first_exc is None:
-                        first_exc = exc
-                if first_exc is not None:
-                    for task_handle in pending:
-                        task_handle.cancel()
-                    await asyncio.gather(*worker_tasks, return_exceptions=True)
-                    break
-        except BaseException:
-            for task_handle in worker_tasks:
-                if not task_handle.done():
-                    task_handle.cancel()
-            await asyncio.gather(*worker_tasks, return_exceptions=True)
-            raise
-
-        if first_exc is not None:
+            await _await_workers(worker_tasks)
+        except Exception as first_exc:
             if failure_info is not None:
                 item_id = failure_info["work_item_id"]
                 worker_name = failure_info["worker"]

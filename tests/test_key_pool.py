@@ -21,8 +21,14 @@ KEYS = [("primary", "dummy-main-value"), ("backup", "dummy-spare-value")]
 def test_default_model_is_flash(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Load the default without reading the developer's local model override."""
     monkeypatch.setattr(config, "__file__", str(tmp_path / "ai_coder" / "config.py"))
-    monkeypatch.delenv("GEMINI_MODEL", raising=False)
-    assert config.load_settings(require_keys=False).model_id == "gemini-3.8-flash"
+    monkeypatch.delenv("DEEPSEEK_MODEL", raising=False)
+    monkeypatch.setenv("GEMINI_MODEL", "old-model")
+    monkeypatch.setenv("GEMINI_API_KEY", "old-key")
+    for name in ("DEEPSEEK_API_KEY", "DEEPSEEK_API_KEY_BACKUP"):
+        monkeypatch.delenv(name, raising=False)
+    settings = config.load_settings(require_keys=False)
+    assert settings.model_id == "deepseek-flash"
+    assert settings.api_keys == ()
 
 
 def test_primary_preferred_under_parallel_load() -> None:
@@ -79,13 +85,13 @@ def test_settings_precedence_placeholders_and_warnings(
     monkeypatch.setattr(config, "__file__", str(tmp_path / "ai_coder" / "config.py"))
     for name in config.KEY_ENV_NAMES:
         monkeypatch.setenv(name, "")
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     (tmp_path / ".env").write_text(
-        "GEMINI_API_KEY=local-test-value\nGEMINI_MODEL=dotenv-model\n",
+        "DEEPSEEK_API_KEY=local-test-value\nDEEPSEEK_MODEL=dotenv-model\n",
         encoding="utf-8",
     )
-    monkeypatch.setenv("GEMINI_API_KEY_BACKUP", " your_key_here ")
-    monkeypatch.setenv("GEMINI_MODEL", "team-model")
+    monkeypatch.setenv("DEEPSEEK_API_KEY_BACKUP", " your_key_here ")
+    monkeypatch.setenv("DEEPSEEK_MODEL", "team-model")
     monkeypatch.setenv("AI_CODER_MAX_TEST_RETRIES", "0")
     monkeypatch.setenv("AI_CODER_MCP_TIMEOUT_S", "sensitive-invalid-value")
     settings = config.load_settings()
@@ -97,13 +103,13 @@ def test_settings_precedence_placeholders_and_warnings(
     assert "AI_CODER_MCP_TIMEOUT_S" in caplog.text
     assert "sensitive-invalid-value" not in caplog.text
     assert "local-test-value" not in repr(settings) + caplog.text
-    monkeypatch.setenv("GEMINI_API_KEY_BACKUP", "local-test-value")
+    monkeypatch.setenv("DEEPSEEK_API_KEY_BACKUP", "local-test-value")
     assert config.load_settings().api_keys == (("primary", "local-test-value"),)
-    monkeypatch.setenv("GEMINI_API_KEY", "other-test-value")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "other-test-value")
     assert config.load_settings().api_keys == (("primary", "other-test-value"), ("backup", "local-test-value"))
-    monkeypatch.setenv("GEMINI_API_KEY", "<placeholder>")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "<placeholder>")
     assert config.load_settings().api_keys == (("backup", "local-test-value"),)
-    monkeypatch.setenv("GEMINI_API_KEY_BACKUP", "")
+    monkeypatch.setenv("DEEPSEEK_API_KEY_BACKUP", "")
     assert config.load_settings(require_keys=False).api_keys == ()
     with pytest.raises(ValueError) as error:
         config.load_settings()
@@ -112,7 +118,7 @@ def test_settings_precedence_placeholders_and_warnings(
 
 def test_child_environment_scrubs_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     """Scrub the merged environment so an extra variable cannot reintroduce a secret."""
-    sensitive = ["GEMINI_API_KEY", "GEMINI_API_KEY_BACKUP", "gEmInI_model", "GOOGLE_creds",
+    sensitive = ["DEEPSEEK_API_KEY", "DEEPSEEK_API_KEY_BACKUP", "dEePsEeK_model", "gEmInI_model", "GOOGLE_creds",
                  "a_api_key_b", "token", "secret", "password"]
     for name in sensitive:
         monkeypatch.setenv(name, "dummy")
@@ -146,7 +152,7 @@ def test_setup_ping_visits_each_label_once_offline(
 ) -> None:
     """A failed key cannot hide behind a retry or prevent checks of subsequent keys."""
     import asyncio
-    from ai_coder.llm_client import GeminiTransport, TransportError
+    from ai_coder.llm_client import DeepSeekTransport, TransportError
     from scripts.check_setup import _ping
     from tests.fakes import FakeTransport
 
@@ -154,7 +160,7 @@ def test_setup_ping_visits_each_label_once_offline(
         ["OK" if primary_ok else TransportError("key rejected", 403, False, False, True, False), "OK"],
         usage=(1, 1, 2), key_labels={key: label for label, key in KEYS},
     )
-    monkeypatch.setattr(GeminiTransport, "send", fake.send)
+    monkeypatch.setattr(DeepSeekTransport, "send", fake.send)
     settings = config.Settings("fake-model", tuple(KEYS), tmp_path, tmp_path)
     assert asyncio.run(_ping(settings)) is primary_ok
     assert fake.key_labels == [label for label, _ in KEYS]

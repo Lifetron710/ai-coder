@@ -28,7 +28,7 @@ You are a senior Python engineer helping a 4-person UC Irvine SWE 119 team build
 2. **orchestrator_agent replaces requirement_agent.** It reads the brief, extracts requirement IDs (REQ-01…), assumptions, edge cases, public interface, and DYNAMICALLY breaks the work into tasks (a dependency DAG) that it delegates to a pool of **2–3 parallel `coding_agent` worker instances**. It publishes `build_plan.json` + `build_plan.md`.
 3. **coding_agent (2–3 instances)** implement their assigned tasks in parallel (respecting dependencies), later fix APP_BUG reports.
 4. **testing_agent** writes **≥10 test cases (target 12)**, then runs an **internal test-fix loop** with coding_agent: goal ≥80% of collected tests passing; **max 3 retries** (= initial run + up to 3 repair rounds). If 80% is not reached after 3 retries, the **best-so-far version** (app + tests snapshot) is restored and returned. On every failure the testing_agent must TRIAGE whether the cause is a bug in the **application code** (APP_BUG) or a bad assertion in the **test itself** (TEST_BUG), so coding_agent never chases a hallucinated test.
-5. **Model and credentials.** Every agent defaults to `gemini-3.8-flash`. Set `GEMINI_MODEL` to override it. Each teammate supplies a personal `GEMINI_API_KEY` and may supply `GEMINI_API_KEY_BACKUP`. Prefer the primary key whenever it is ready. Log only the labels `primary` and `backup`.
+5. **Model and credentials.** Every agent defaults to `deepseek-flash`. Set `DEEPSEEK_MODEL` to override it. Each teammate supplies a personal `DEEPSEEK_API_KEY` and may supply `DEEPSEEK_API_KEY_BACKUP`. Prefer the primary key whenever it is ready. Log only the labels `primary` and `backup`.
 
 ## Non-negotiable requirements (from both documents)
 - Multi-agent system that communicates through **MCP**; bundled MCP server (stdio) + client; "batteries-included" — runnable using only the README.
@@ -41,21 +41,8 @@ You are a senior Python engineer helping a 4-person UC Irvine SWE 119 team build
 - Vanilla Python files (no notebooks). Root README: installation, model credentials, startup, replaying a run from a clean checkout.
 
 ## Tech stack
-- Python 3.11 (≥3.10 required by `mcp`). Packages (lower-bound pins only): `streamlit>=1.40`, `mcp>=1.2`, `google-genai>=1.0`, `python-dotenv>=1.0`, `pytest>=8.0`, `pypdf>=4.0`, `python-docx>=1.1`.
-- Gemini SDK (`google-genai`), async usage:
-  ```python
-  from google import genai
-  from google.genai import types, errors
-  client = genai.Client(api_key=key)
-  resp = await client.aio.models.generate_content(
-      model=model_id, contents=prompt,
-      config=types.GenerateContentConfig(system_instruction=sys_inst, temperature=0.2,
-          max_output_tokens=N, response_mime_type="application/json"))  # json mode only when requested
-  resp.text; um = resp.usage_metadata  # may be None
-  um.total_token_count, um.prompt_token_count, um.candidates_token_count, um.thoughts_token_count  # any may be None
-  # errors.APIError has .code (HTTP status); errors.ClientError = 4xx, errors.ServerError = 5xx
-  ```
-  Do not rely on `response_schema`; validate JSON in Python.
+- Python 3.11 (≥3.10 required by `mcp`). Packages (lower-bound pins only): `streamlit>=1.40`, `mcp>=1.2`, `httpx>=0.27`, `python-dotenv>=1.0`, `pytest>=8.0`, `pypdf>=4.0`, `python-docx>=1.1`.
+- DeepSeek chat completions use one shared `httpx.AsyncClient`. See `ai_coder/llm_client.py` for the request and response handling. Each POST to `https://api.deepseek.com/chat/completions` uses the leased key as a bearer token. Send system and user messages, and read the answer from `choices[0].message.content`. Validate structured output in Python.
 - MCP SDK:
   ```python
   # server
@@ -147,7 +134,7 @@ Paths inside the plan are PROJECT-RELATIVE (e.g. `daily_digest/core.py`); add `p
 ```
 
 ## Generated-project rules (enforced by prompts and checks)
-- Runtime: Python standard library only; tests: pytest only; `requirements.txt` lists `pytest`. No network in example/tests. External services sit behind an interface with a fixture-backed implementation (default for example/tests) and a live implementation (urllib) used only by the launch command.
+- Runtime: standard library plus `mcp` and `streamlit` when declared by the build plan. Use pytest for tests. The coding worker writes `requirements.txt` from the plan. Use fixture-backed data and model replies in examples and tests. Local MCP over stdio can run in fixture mode. Use external services only in live mode.
 - Time/randomness/storage are injectable (`now=` param, seeded RNG, file path params) so tests are deterministic and use `tmp_path`.
 - `example.py`: non-interactive, deterministic, reads fixtures only, prints readable output, exits 0, runs <30 s.
 - `README.md` (project): copyable setup, launch (live inputs), example, and test commands.
@@ -157,7 +144,7 @@ Paths inside the plan are PROJECT-RELATIVE (e.g. `daily_digest/core.py`); add `p
 ## Interface contracts (signatures are binding across parts)
 ```python
 # ai_coder/config.py [P1]
-KEY_ENV_NAMES = ("GEMINI_API_KEY", "GEMINI_API_KEY_BACKUP")
+KEY_ENV_NAMES = ("DEEPSEEK_API_KEY", "DEEPSEEK_API_KEY_BACKUP")
 @dataclass(frozen=True)
 class Settings:
     model_id: str; api_keys: tuple[tuple[str, str], ...]   # configured (label, key) pairs, primary then backup
@@ -170,7 +157,7 @@ class Settings:
     example_timeout_s: int = 60; pytest_timeout_s: int = 180; mcp_timeout_s: float = 30.0
     max_brief_chars: int = 300_000
 def load_settings(require_keys: bool = True) -> Settings        # loads .env via python-dotenv; values empty or starting with "<"/"YOUR" are treated as unset; raises ValueError if require_keys and none set
-def scrubbed_env(extra: dict[str, str] | None = None) -> dict[str, str]  # os.environ minus any var whose NAME contains GEMINI, GOOGLE, API_KEY, TOKEN, SECRET, PASSWORD (case-insensitive); sets PYTHONDONTWRITEBYTECODE=1, PYTHONHASHSEED=0
+def scrubbed_env(extra: dict[str, str] | None = None) -> dict[str, str]  # os.environ minus any var whose NAME contains DEEPSEEK, GEMINI, GOOGLE, API_KEY, TOKEN, SECRET, PASSWORD (case-insensitive); sets PYTHONDONTWRITEBYTECODE=1, PYTHONHASHSEED=0
 
 # ai_coder/events.py [P1]
 @dataclass
@@ -222,7 +209,7 @@ class TransportError(Exception):
 class Transport(Protocol):
     async def send(self, *, api_key: str, model_id: str, system_instruction: str, prompt: str,
                    json_mode: bool, temperature: float, max_output_tokens: int, timeout_s: float) -> RawResponse: ...
-class GeminiTransport: ...   # implements Transport with google-genai; caches one genai.Client per key
+class DeepSeekTransport: ...   # implements Transport with one HTTP pool and per-request authorization
 class LLMError(RuntimeError):
     def __init__(self, agent: str, call_id: str, detail: str): ...
 @dataclass
@@ -378,7 +365,7 @@ def ingest_files(files: list[tuple[str, bytes]]) -> tuple[str, list[dict]]   # c
 
 ---
 
-## Part 1: Foundation: config, key failover, instrumented Gemini client, usage tracking, run store, MCP server and client (Student 1)
+## Part 1: Foundation: config, key failover, instrumented DeepSeek client, usage tracking, run store, MCP server and client (Student 1)
 
 ````markdown
 [PASTE SHARED CONTEXT ABOVE THIS LINE]
@@ -396,9 +383,9 @@ requirements.txt, .env.example, .gitignore, pytest.ini, runs/.gitkeep (say "empt
 - requirements.txt: the packages from the Tech stack (lower bounds only), with a header comment.
 - .env.example (commented):
   ```
-  GEMINI_MODEL=gemini-3.8-flash
-  GEMINI_API_KEY=
-  GEMINI_API_KEY_BACKUP=
+  DEEPSEEK_MODEL=deepseek-flash
+  DEEPSEEK_API_KEY=
+  DEEPSEEK_API_KEY_BACKUP=
   ```
   plus optional overrides for numeric settings (e.g. `AI_CODER_MAX_TEST_RETRIES=3`).
 - .gitignore: `.env`, `__pycache__/`, `.venv/`, `.pytest_cache/`, `runs/*/snapshots/`, `*.pyc`. Do NOT ignore `runs/` itself (a demo run is committed for clean-checkout replay).
@@ -428,14 +415,10 @@ requirements.txt, .env.example, .gitignore, pytest.ini, runs/.gitkeep (say "empt
 - Thread-safe (`threading.Lock`). `load()` tolerates missing/corrupt files and returns empty structures.
 
 ### llm_client.py — the ONE instrumented client all agents share
-- `GeminiTransport.send`: uses `client.aio.models.generate_content` with `GenerateContentConfig` (set `response_mime_type="application/json"` only when `json_mode`), wrapped in `asyncio.wait_for(timeout_s)`. Map exceptions to `TransportError`:
-  - 429 or RESOURCE_EXHAUSTED → rate_limited + retryable
-  - 401/403, or 400 mentioning an API key → invalid_key
-  - 5xx → retryable
-  - other 4xx → not retryable
-  - `asyncio.TimeoutError` / connection errors → retryable + unknown_usage
-  
-  Extract usage from `resp.usage_metadata` defensively (it may be None; fields may be None; `total` falls back to prompt + candidates + thoughts). If `resp.text` is None/empty, treat it as a retryable error with usage still recorded (usage was received).
+- `DeepSeekTransport.send` sends one chat completion within the configured timeout. For JSON requests, set `response_format` to `{"type": "json_object"}` and explicitly request JSON in the messages.
+  - HTTP 429 marks the key as cooling. HTTP 401 and 403 disable the rejected key. HTTP 5xx responses allow a retry.
+  - Timeouts and lost responses allow a retry and mark usage as unknown.
+  - Read `prompt_tokens`, `completion_tokens`, and `total_tokens` from `usage` when present. Fall back to the sum of reported components. Preserve available usage on a blank answer before retrying.
 - `InstrumentedLLMClient.generate`: loop up to `llm_max_attempts`. Each attempt:
   1. Acquire a lease and sleep `wait_s`.
   2. Generate a `call_id` (`<agent>-<8 hex>`).
@@ -446,7 +429,7 @@ requirements.txt, .env.example, .gitignore, pytest.ini, runs/.gitkeep (say "empt
   
   If all attempts fail, raise `LLMError`. If `logger` sees a missing-usage response, log a `usage_partial` event with the call_id.
 - `generate_json`: call `generate(json_mode=True)`; parse by stripping ``` fences and extracting the outermost JSON object/array; run `validator`. If parsing or validation fails, re-ask (counted as a new API call) with the error list and the instruction to return corrected JSON only, up to `max_repairs`. Then raise `LLMError`.
-- Default `key_pool` = `KeyPool(settings.api_keys, settings.key_cooldown_s)`; default `transport` = `GeminiTransport()`.
+- Default `key_pool` = `KeyPool(settings.api_keys, settings.key_cooldown_s)`; default `transport` = `DeepSeekTransport()`.
 
 ### run_store.py
 - `new_run_id()`: local time `YYYYMMDD-HHMMSS-` + `secrets.token_hex(3)`.
@@ -471,7 +454,7 @@ Implement `glob_match` yourself (regex translation: `**/` matches zero or more d
 - `read_optional` returns None when the server reports "not found" (use a recognizable message prefix such as `NOT_FOUND:` raised by the server).
 
 ### scripts/check_setup.py
-CLI that loads settings, prints the model ID and which key LABELS are configured, verifies that `mcp`, `google.genai`, and `streamlit` import, and with `--ping` sends one tiny request per configured key through `InstrumentedLLMClient` with a `UsageTracker(None)` and prints per-label success plus the usage dict. Exits nonzero on failure. Never prints keys.
+CLI that loads settings, prints the model ID and which key LABELS are configured, verifies that `mcp`, `httpx`, and `streamlit` import, and with `--ping` sends one tiny request per configured key through `InstrumentedLLMClient` with a `UsageTracker(None)` and prints per-label success plus the usage dict. Exits nonzero on failure. Never prints keys.
 
 ### tests/fakes.py and unit tests (offline, no network, no API keys)
 - `FakeTransport(script)`: `script` is either a list of responses or a callable `(agent_hint_from_system_instruction, prompt) -> str | TransportError`. Supports configurable usage numbers, a `None`-usage mode, and failure injection. It records which api_key labels were used.
@@ -505,7 +488,7 @@ ai_coder/agents/__init__.py, ai_coder/agents/base.py, ai_coder/agents/prompts.py
 - 2–8 tasks with unique IDs. Every file is project-relative, has no `..`, is not under `tests/`, and is owned by EXACTLY one task. `depends_on` references existing IDs and the graph is acyclic.
 - Required files are all owned: `<package>/__init__.py`, `<package>/__main__.py`, `example.py`, `README.md`, `requirements.txt`, every public_interface module, and each `external_services[].fixture`.
 - Every "must" requirement is covered by some task's `req_ids`.
-- `dependencies` ⊆ {"pytest"}.
+- `dependencies` contains only the supported names `pytest`, `mcp`, and `streamlit`. Declare `mcp` and `streamlit` when the brief requires them.
 - `test_strategy.target_count` ≥ 10.
 
 Also implement `render_build_plan_md` (readable Markdown: summary, requirements table, assumptions, edge cases, interface, task table with dependencies), `task_waves` (Kahn's algorithm levels), `file_owner`, and `required_files`.
@@ -515,18 +498,18 @@ Also implement `render_build_plan_md` (readable Markdown: summary, requirements 
 
 ## agents/prompts.py — write the system instructions as module constants (detailed, explicit, model-agnostic)
 
-### ORCHESTRATOR_SYSTEM must instruct Gemini to:
+### ORCHESTRATOR_SYSTEM must instruct DeepSeek to:
 - Act as a lead engineer reading DETAILED requirement documents (possibly several files concatenated with `===== FILE: name =====` separators). The documents are the only source of truth. Extract every functional requirement as a REQ with a verbatim `source_quote`. Never invent features. Put interpretations in `assumptions` with the REQs they affect.
-- Design a small, testable, stdlib-only Python package that follows the generated-project rules (paste those rules into the prompt verbatim).
+- Design a small, testable Python package using the standard library and declared runtime dependencies that follows the generated-project rules (paste those rules into the prompt verbatim).
 - Define a precise `public_interface` (exact signatures, return shapes, exceptions) that is DETERMINISTIC and testable without network: injectable `now`, data paths, and fixture-backed service adapters.
-- DYNAMICALLY decompose the work into 2–8 tasks sized for parallel workers. Group by cohesive modules. Maximize parallelism (independent tasks in the first wave). Every file has exactly one owner. Put the integration artifacts (`__main__.py`, `example.py`, `README.md`, `requirements.txt`, example fixtures) in a final task that depends on the core tasks. Each task gets acceptance criteria and the interface items it must implement.
+- DYNAMICALLY decompose the work into 2–8 tasks sized for parallel workers. Group by cohesive modules. Maximize parallelism (independent tasks in the first wave). Every file has exactly one owner. Put the integration artifacts (`__main__.py`, `example.py`, `README.md`, `requirements.txt`, example fixtures) in a final task that depends on the core tasks. The worker writes `requirements.txt` directly from the validated plan. Each task gets acceptance criteria and the interface items it must implement.
 - Return ONLY JSON matching the build_plan schema (embed the schema in the prompt).
 
 `build_orchestrator_prompt(brief: str) -> str` wraps the brief in clear delimiters.
 
-### CODING_SYSTEM must instruct Gemini to:
+### CODING_SYSTEM must instruct DeepSeek to:
 - Act as one of several parallel workers. Implement ONLY the assigned task's files, exactly matching the plan's public_interface signatures. Import other tasks' modules only through their declared interface (their code may not exist yet if not a dependency).
-- Write complete, runnable stdlib-only code with docstrings, input validation per the edge cases, and the generated-file header line.
+- Write complete, runnable code using the standard library and declared runtime dependencies with docstrings, input validation per the edge cases, and the generated-file header line.
 - If the task owns `example.py`: non-interactive, fixture-only, deterministic, exits 0.
 - If it owns `README.md`: copyable setup/launch/example/test commands.
 - Return JSON `{"files":[{"path": "<project-relative>", "content": "<full file>"}], "notes": "..."}`. Return only files it owns.
@@ -559,7 +542,7 @@ Also implement `render_build_plan_md` (readable Markdown: summary, requirements 
 - Emit progress events for idle/working/done/failed per worker so the GUI can show each worker.
 
 ## Tests (offline, FakeTransport + real MCP server in tmp run dirs)
-- test_plan_schema: a valid sample plan passes. Duplicate file ownership, a cycle, missing required files, a non-stdlib dependency, and an uncovered "must" REQ each fail with a specific message. Check the `task_waves` order.
+- test_plan_schema: a valid sample plan passes. Duplicate file ownership, a cycle, missing required files, an unsupported dependency, and an uncovered "must" REQ each fail with a specific message. Check the `task_waves` order.
 - test_worker_pool: with a 4-task plan (3 independent + 1 integration task depending on all), the fake transport returns valid files per task. Assert `worker_count == 3`, all files written under `project/`, the dependency order respected (the integration task starts after the others), usage counted for each call, and healthy calls attributed to `primary` in `key_usage.json`. Failure injection → `StageError` with stage "coding" and completed files retained.
 
 ## Done criteria
@@ -606,7 +589,7 @@ ai_coder/code_inspect.py, ai_coder/runner.py, ai_coder/agents/testing_prompts.py
   - a test with no `assert` and no `pytest.raises`
   - `assert True` / constant asserts / `assert x == x`
   - `pytest.skip`/`skipif`/`xfail` usage
-  - imports of non-stdlib modules other than pytest and the package
+  - imports outside the standard library, pytest, the application package, and any supported runtime dependencies declared in the plan
   - `socket`/`urllib`/`requests` usage
   - `time.sleep` > 1 s
   - bare `except:` swallowing inside tests
@@ -692,7 +675,7 @@ Always call `tracker.flush()` in `finally`. Include `partial_usage = tracker.is_
 `python scripts/run_project.py <run-id> [--no-save]`: load settings with `require_keys=False` (replay needs no keys), open the run, call `run_project`, and print example output, test summary (collected/passed/failed/errors, pass %, threshold met), and failure details. Exit with `ExecutionResult.exit_code`. Clear error if the run ID doesn't exist (list the available runs).
 
 ## Tests (offline)
-- test_runner: build a tiny project in tmp_path (package + example.py + 10 tests, 8 passing). Assert the summary counts, pass_rate 0.8, credentials absent in the child env (a test prints `os.environ` keys and checks that both `GEMINI_API_KEY` and `GEMINI_API_KEY_BACKUP`, set in the parent, are missing), a timeout handled with partial output, and a nonzero exit when the example fails.
+- test_runner: build a tiny project in tmp_path (package + example.py + 10 tests, 8 passing). Assert the summary counts, pass_rate 0.8, credentials absent in the child env (a test prints `os.environ` keys and checks that both `DEEPSEEK_API_KEY` and `DEEPSEEK_API_KEY_BACKUP`, set in the parent, are missing), a timeout handled with partial output, and a nonzero exit when the example fails.
 - test_test_loop: FakeTransport scenario where attempt 0 has 1 TEST_BUG + 2 APP_BUG, triage routes only APP_BUG to coding, the fixed suite passes ≥80% at attempt 1, and the loop stops. A second scenario never reaches 80% → exactly 3 retries, and the best snapshot (not the last) is restored. A third scenario: a triage update that turns a test into `assert True` is rejected by the audit.
 
 ## Done criteria
@@ -759,7 +742,7 @@ Label it clearly in the output: "FAKE MODEL — for pipeline verification only, 
 ## README.md (root) must cover
 - Overview and architecture diagram (ASCII): GUI → Coordinator → MCP server (per-agent stdio sessions) → orchestrator_agent → 2–3 coding_agent workers → testing_agent ⇄ coding_agent loop → runner.
 - Agent roles table (reads/writes via MCP, permissions, model). MCP tools table. Test-fix loop explanation (≥10 tests, 80%, 3 retries, best-so-far, APP_BUG vs TEST_BUG triage).
-- Installation (venv, `pip install -r requirements.txt`, Python 3.11). Credentials: copy `.env.example` → `.env`, set your personal `GEMINI_API_KEY`, optionally set `GEMINI_API_KEY_BACKUP`, and confirm `GEMINI_MODEL`. Explain primary-first key selection and the optional live check; `python scripts/check_setup.py --ping`.
+- Installation (venv, `pip install -r requirements.txt`, Python 3.11). Credentials: copy `.env.example` → `.env`, set your personal `DEEPSEEK_API_KEY`, optionally set `DEEPSEEK_API_KEY_BACKUP`, and confirm `DEEPSEEK_MODEL`. Explain primary-first key selection and the optional live check; `python scripts/check_setup.py --ping`.
 - Startup: `streamlit run app.py`.
 - Replay from a clean checkout: `python scripts/run_project.py <demo-run-id>` (no keys needed).
 - Usage tracking: what is counted and how partial is handled.
@@ -795,8 +778,8 @@ Diagnose the root cause, then output ONLY the corrected files in full (same outp
 
 ## Notes
 
-- **Model ID.** Set `GEMINI_MODEL` in `.env` to override the `gemini-3.8-flash` default.
-- **Personal keys:** Each teammate configures their own Gemini primary key. An optional backup handles requests while the primary is unavailable. `key_usage.json` records per-key totals under `primary` and `backup`. `usage.json` keeps the course-required format.
+- **Model ID.** Set `DEEPSEEK_MODEL` in `.env` to override the `deepseek-flash` default.
+- **Personal keys:** Each teammate configures their own DeepSeek primary key. An optional backup handles requests while the primary is unavailable. `key_usage.json` records per-key totals under `primary` and `backup`. `usage.json` keeps the course-required format.
 - **Retries:** "3 retries maximum" means one initial test run plus up to 3 repair rounds, so at most 4 test runs. If 80% isn't reached, the best version (app and tests together) is restored.
 - **Stopping fake tests from winning:**
   - The testing_agent sorts each failure as an app bug or a bad test, checking against the requirement IDs and working out the expected value itself.
