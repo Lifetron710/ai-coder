@@ -279,6 +279,12 @@ class InstrumentedLLMClient:
         self.logger = logger
         self.transport = transport if transport is not None else GeminiTransport()
 
+    async def aclose(self) -> None:
+        """Close the underlying transport if it manages async HTTP resources."""
+        close_fn = getattr(self.transport, "aclose", None)
+        if callable(close_fn):
+            await close_fn()
+
     def _safe_detail(self, message: str, key: str = "") -> str:
         """Redact configured and leased keys before exposing any diagnostic."""
         keys = {value for _, value in self.settings.api_keys} | {key}
@@ -353,7 +359,8 @@ class InstrumentedLLMClient:
                 error = TransportError("Transport failed without a response.", None, False, False, False, True)
             if error is None:
                 self._record(agent, call_id, lease.label, attempt, response, None, None)
-                self.key_pool.mark_success(lease.label)
+                if hasattr(self.key_pool, "mark_success"):
+                    self.key_pool.mark_success(lease.label)
                 return LLMResult(response.text, call_id, lease.label, attempt, response.reported_total())
 
             detail = self._safe_detail(str(error), lease.key)

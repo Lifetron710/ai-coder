@@ -56,7 +56,7 @@ def main() -> int:
     labels = [label for label, _ in settings.api_keys]
     print("Configured keys: " + ", ".join(labels) if labels else "No configured keys.")
     ready = bool(labels)
-    for module in ("mcp", "google.genai", "streamlit"):
+    for module in ("mcp", "google.genai", "streamlit", "dotenv", "pytest", "pypdf", "docx"):
         try:
             importlib.import_module(module)
         except Exception as exc:

@@ -462,6 +462,17 @@ class Coordinator:
                 self.progress,
                 ProgressEvent(
                     stage="finalize",
+                    agent="runner",
+                    state="done",
+                    message=final_msg,
+                    attempt=best_attempt,
+                    data={"exit_code": exec_res.exit_code, "pass_rate": pass_rate},
+                ),
+            )
+            emit(
+                self.progress,
+                ProgressEvent(
+                    stage="finalize",
                     agent="coordinator",
                     state="done",
                     message=final_msg,

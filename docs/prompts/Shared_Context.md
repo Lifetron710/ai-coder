@@ -98,8 +98,8 @@ runs/<run-id>/                    run-id = YYYYMMDD-HHMMSS-<6 hex>
     fixtures/*.json              (used by example.py)
     example.py  requirements.txt  README.md
     tests/test_*.py  tests/conftest.py (optional)  tests/fixtures/*
-  reports/  integration_check.json  junit_attempt_<n>.xml  test_attempt_<n>.json
-            triage_attempt_<n>.json  test_loop_summary.json  test_plan.json
+  reports/  task_assignments.json  integration_check.json  junit_attempt_<n>.xml  junit_final.xml
+            test_attempt_<n>.json  triage_attempt_<n>.json  test_loop_summary.json  test_plan.json
   snapshots/attempt_<n>/        (full copy of project/ per test attempt; git-ignored)
   execution_output.json  execution_output.txt
   usage.json  usage_meta.json  key_usage.json
@@ -176,6 +176,7 @@ class KeyPool:
     def __init__(self, keys: Sequence[tuple[str, str]], cooldown_s: float = 30.0, clock: Callable[[], float] = time.monotonic): ...
     def acquire(self) -> KeyLease            # round-robin over non-disabled keys; skips cooling keys; if all cooling, returns the soonest with wait_s>0; raises NoKeyAvailableError if all disabled
     def mark_rate_limited(self, label: str) -> None
+    def mark_success(self, label: str) -> None
     def mark_invalid(self, label: str) -> None
     def labels(self) -> list[str]
     def status(self) -> dict[str, str]      # label -> "ready"|"cooling"|"disabled"
@@ -206,7 +207,7 @@ class TransportError(Exception):
 class Transport(Protocol):
     async def send(self, *, api_key: str, model_id: str, system_instruction: str, prompt: str,
                    json_mode: bool, temperature: float, max_output_tokens: int, timeout_s: float) -> RawResponse: ...
-class GeminiTransport: ...   # implements Transport with google-genai; caches one genai.Client per key
+class GeminiTransport: ...   # implements Transport with google-genai; caches one genai.Client per key; exposes async aclose()
 class LLMError(RuntimeError):
     def __init__(self, agent: str, call_id: str, detail: str): ...
 @dataclass
@@ -214,6 +215,7 @@ class LLMResult: text: str; call_id: str; key_label: str; attempts: int; total_t
 class InstrumentedLLMClient:
     def __init__(self, settings: Settings, tracker: UsageTracker, key_pool: KeyPool | None = None,
                  logger: "RunLogger | None" = None, transport: Transport | None = None): ...
+    async def aclose(self) -> None
     async def generate(self, *, agent: str, system_instruction: str, prompt: str, json_mode: bool = False,
                        temperature: float | None = None, max_output_tokens: int | None = None) -> LLMResult
     async def generate_json(self, *, agent: str, system_instruction: str, prompt: str,
@@ -336,7 +338,7 @@ class Coordinator:
     def generate_sync(self, brief: str, input_manifest: list[dict]) -> RunResult   # asyncio.run wrapper
 
 # ai_coder/doc_ingest.py [P4]
-def ingest_files(files: list[tuple[str, bytes]]) -> tuple[str, list[dict]]   # combined text, manifest [{"name","type","chars","error"}]
+def ingest_files(files: list[tuple[str, bytes]]) -> tuple[str, list[dict]]   # combined text, manifest [{"name","type","chars","error","warning"}]
 ```
 
 ## Conventions
