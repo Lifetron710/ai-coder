@@ -24,6 +24,11 @@ from .test_loop import TestFixLoop
 from .usage import UsageTracker
 from .worker_pool import CodingWorkerPool
 
+_EVENT_LOOP_ERROR = re.compile(
+    r"(?m)^RuntimeError: (?:Cannot run the event loop while another loop is running"
+    r"|asyncio\.run\(\) cannot be called from a running event loop)"
+)
+
 
 @dataclass
 class RunResult:
@@ -65,12 +70,13 @@ def _package_launch_owners(plan: dict, output: str, project_dir: Path) -> list[s
 
 
 def _traceback_owner(plan: dict, output: str, project_dir: Path) -> str | None:
-    """Return the innermost owned frame, preferring the server's SDK import traceback."""
+    """Find the owned file that caused the failure."""
     tracebacks = re.split(r"(?m)^\s*Traceback \(most recent call last\):", output)
     failed_sdk_import = next((part for part in tracebacks if re.search(
         r"ModuleNotFoundError: No module named ['\"]mcp\.server\.(?:fastmcp|mcpserver)['\"]", part
     )), "")
-    for candidate in (failed_sdk_import, output):
+    failed_event_loop = next((part for part in tracebacks if _EVENT_LOOP_ERROR.search(part)), "")
+    for candidate in (failed_sdk_import, failed_event_loop, output):
         frames = re.findall(r"""(?:File |compiling )['"]([^'"]+)['"]""", candidate)
         for frame in reversed(frames):
             try:
@@ -96,6 +102,11 @@ def _integration_fixes(plan: dict, report: dict, project_dir: Path) -> list[dict
         owner_paths = _package_launch_owners(plan, output, project_dir)
         if not owner_paths:
             owner_paths = [_traceback_owner(plan, output, project_dir) or "example.py"]
+        if command == "example" and _EVENT_LOOP_ERROR.search(result["stderr"]):
+            evidence.setdefault("example.py", []).append(
+                "Keep the MCP session in its async task and call the sync workflow with "
+                "await asyncio.to_thread(...). Do not block the session event loop.\n" + output
+            )
         for owner_path in owner_paths:
             evidence.setdefault(owner_path, []).append(output)
     items = []

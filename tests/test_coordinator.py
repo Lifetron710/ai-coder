@@ -130,6 +130,36 @@ def test_sdk_startup_repair_targets_the_failing_server_import(tmp_path: Path) ->
     assert "daily_digest/mcp_client.py" not in item["files"]
 
 
+def test_integration_repair_uses_event_loop_error_before_cleanup(tmp_path: Path) -> None:
+    plan = make_valid_plan()
+    original = tmp_path / "daily_digest/core.py"
+    cleanup = tmp_path / "example.py"
+    ok = {"exit_code": 0}
+    report = {
+        "missing_files": [],
+        "compile": ok,
+        "import": ok,
+        "example": {
+            "exit_code": 1,
+            "stdout": "",
+            "stderr": (
+                f'Traceback (most recent call last):\n  File "{original}", line 1\n'
+                "RuntimeError: Cannot run the event loop while another loop is running\n\n"
+                "During handling of the above exception, another exception occurred:\n\n"
+                f'Traceback (most recent call last):\n  File "{cleanup}", line 1\n'
+                "asyncio.exceptions.CancelledError\n"
+            ),
+        },
+    }
+
+    items = _integration_fixes(plan, report, tmp_path)
+
+    assert len(items) == 2
+    assert any("daily_digest/core.py" in item["files"] for item in items)
+    example = next(item for item in items if "example.py" in item["files"])
+    assert "await asyncio.to_thread" in example["error_output"]
+
+
 def test_planner_rejects_omitting_the_requested_project_test_script(tmp_path: Path) -> None:
     """A spec-required project release check must have an owner in the plan."""
     plan = make_valid_plan()
