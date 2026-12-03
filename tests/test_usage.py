@@ -8,19 +8,18 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from contextlib import aclosing
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
+import httpx
 import pytest
-from google import genai
-from google.genai import errors, types
 
 from ai_coder.config import Settings
 from ai_coder.key_pool import KeyPool
 from ai_coder.llm_client import (
-    GeminiTransport, InstrumentedLLMClient, LLMError, LLMResult, RawResponse, TransportError,
+    DeepSeekTransport, InstrumentedLLMClient, LLMError, LLMResult, RawResponse, TransportError,
 )
 from ai_coder.run_store import RunLogger
 from ai_coder.usage import UsageTracker
@@ -182,116 +181,116 @@ def test_cancelled_request_is_partial(settings: Settings) -> None:
     assert len(tracker.partial_call_ids()) == 1
 
 
-@pytest.mark.parametrize(("code", "status", "message", "flags"), [
-    (429, "RESOURCE_EXHAUSTED", "limited", (True, True, False)),
-    (400, "RESOURCE_EXHAUSTED", "limited", (True, True, False)),
-    (400, "INVALID_ARGUMENT", "API_KEY_INVALID", (False, False, True)),
-    (403, "PERMISSION_DENIED", "denied", (False, False, True)),
-    (502, "UNAVAILABLE", "upstream", (True, False, False)),
-    (404, "NOT_FOUND", "model not found", (False, False, False)),
+@pytest.fixture
+def mock_deepseek(monkeypatch: pytest.MonkeyPatch):
+    """Replace the network boundary and capture requests sent by the real client."""
+    def respond(*replies: tuple[int, dict]) -> list[httpx.Request]:
+        requests = []
+        responses = iter(replies)
+
+        async def serve(transport: object, request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            code, body = next(responses)
+            return httpx.Response(code, json=body)
+
+        monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", serve)
+        return requests
+
+    return respond
+
+
+@pytest.mark.parametrize(("code", "flags"), [
+    (429, (True, True, False)),
+    (401, (False, False, True)),
+    (403, (False, False, True)),
+    (502, (True, False, False)),
+    (402, (False, False, False)),
+    (422, (False, False, False)),
+    (400, (False, False, False)),
 ])
-def test_sdk_errors_are_classified_and_safe(
-    code: int, status: str, message: str, flags: tuple[bool, bool, bool], monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Translate real SDK exception types while discarding their potentially sensitive payloads."""
+def test_http_errors_are_classified_and_safe(code, flags, mock_deepseek) -> None:
+    """Classify by status and discard potentially sensitive error bodies."""
     secret = "sensitive-fixture-key"
-    error = errors.APIError(code, {"error": {"status": status, "message": message + " " + secret}})
-    client = Mock()
-    client.aio.models.generate_content = AsyncMock(side_effect=error)
-    monkeypatch.setattr(genai, "Client", Mock(return_value=client))
+    requests = mock_deepseek((code, {"error": {"message": secret}}))
+
+    async def send() -> None:
+        async with aclosing(DeepSeekTransport()) as transport:
+            await transport.send(api_key=secret, model_id="test", system_instruction="",
+                                 prompt="hi", json_mode=False, temperature=0.2,
+                                 max_output_tokens=128, timeout_s=5)
+
     with pytest.raises(TransportError) as exc:
-        asyncio.run(GeminiTransport().send(api_key=secret, model_id="test", system_instruction="",
-                    prompt="hi", json_mode=False, temperature=0.2, max_output_tokens=128, timeout_s=5))
+        asyncio.run(send())
     failure = exc.value
+    assert len(requests) == 1
     assert (failure.retryable, failure.rate_limited, failure.invalid_key) == flags
     assert failure.status_code == code and not failure.unknown_usage
     assert secret not in str(failure)
     assert failure.__cause__ is None and failure.__context__ is None
 
 
-def test_sdk_empty_response_retains_tokens(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Preserve billed thought tokens on an empty answer, then retry on the healthy primary."""
-    usage = SimpleNamespace(total_token_count=None, prompt_token_count=2,
-                            candidates_token_count=None, thoughts_token_count=4)
-    sdk = Mock()
-    sdk.aio.models.generate_content = AsyncMock(side_effect=[
-        SimpleNamespace(text=None, usage_metadata=usage),
-        SimpleNamespace(text="answer", usage_metadata=usage),
-    ])
-    factory = Mock(return_value=sdk)
-    monkeypatch.setattr(genai, "Client", factory)
+def test_chat_request_and_billed_empty_answer(settings, monkeypatch, mock_deepseek) -> None:
+    """Retry blank final content, even with reasoning present, and count both replies."""
+    usage = {"prompt_tokens": 2, "completion_tokens": 4,
+             "completion_tokens_details": {"reasoning_tokens": 3}}
+    requests = mock_deepseek(
+        (200, {"choices": [{"message": {"content": "", "reasoning_content": "private"}}], "usage": usage}),
+        (200, {"choices": [{"message": {"content": '{"ready": true}'}}], "usage": usage}),
+    )
     monkeypatch.setattr(asyncio, "sleep", AsyncMock())
     tracker = UsageTracker(None)
-    client = InstrumentedLLMClient(settings, tracker)
-    result = asyncio.run(ask(client))
-    assert result.total_tokens == 6 and result.attempts == 2
+
+    async def generate() -> None:
+        client = InstrumentedLLMClient(settings, tracker)
+        async with aclosing(client.transport):
+            value, result = await client.generate_json(agent="tester", system_instruction="Be brief.",
+                                                       prompt="Are you ready?")
+        assert value == {"ready": True}
+        assert result.total_tokens == 6 and result.attempts == 2
+
+    asyncio.run(generate())
+    assert len(requests) == 2
+    for request in requests:
+        assert request.method == "POST" and str(request.url) == "https://api.deepseek.com/chat/completions"
+        assert request.headers["Authorization"] == "Bearer fixture-main"
+        body = json.loads(request.content)
+        assert body["model"] == "offline" and body["max_tokens"] == 32768
+        assert body["temperature"] == 0.2 and body["thinking"] == {"type": "disabled"}
+        assert body["response_format"] == {"type": "json_object"}
+        system, user = body["messages"]
+        assert system["role"] == "system" and "Be brief." in system["content"]
+        assert "json" in system["content"].lower()
+        assert user == {"role": "user", "content": "Are you ready?"}
     assert tracker.usage_report() == {"offline": {"numApiCalls": 2, "totalTokens": 12}}
     assert not tracker.is_partial()
-    if hasattr(types, "HttpRetryOptions"):
-        assert factory.call_args.kwargs["http_options"].retry_options.attempts == 1
-    config = sdk.aio.models.generate_content.call_args.kwargs["config"]
-    assert config.response_mime_type is None
-    if "automatic_continuation" in type(config).model_fields:
-        assert config.automatic_continuation is False
 
 
-def test_sdk_setup_failure_does_not_count_or_expose_key(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Count zero API calls when local setup fails before generate_content can dispatch."""
-    secret = settings.api_keys[0][1]
-    monkeypatch.setattr(genai, "Client", Mock(side_effect=ValueError(secret)))
-    tracker = UsageTracker(None)
-    with pytest.raises(LLMError) as exc:
-        asyncio.run(ask(InstrumentedLLMClient(settings, tracker)))
-    assert tracker.usage_report() == {} and not tracker.is_partial()
-    assert secret not in str(exc.value) and exc.value.__context__ is None
-
-
-@pytest.mark.skipif("httpx_async_client" not in types.HttpOptions.model_fields,
-                    reason="This SDK predates injectable HTTP clients.")
-def test_real_sdk_counts_http_dispatches(
-    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Drive real SDK validation and parsing, using only in-memory HTTP responses."""
-    try:
-        import httpx
-    except ImportError:
-        import httpx2 as httpx
-
-    bad_usage = {"totalTokenCount": "invalid integer"}
-    candidates = [{"content": {"parts": [{"text": "ready"}]}}]
-    replies = iter([
-        (503, {"error": {"code": 503, "status": "UNAVAILABLE", "message": "offline fixture"}}),
-        (200, {"candidates": candidates, "usageMetadata": bad_usage}),
-        (200, {"candidates": candidates, "usageMetadata": {"totalTokenCount": 8}}),
-    ])
-    requests: list[str] = []
-
-    async def serve(transport: object, request: httpx.Request) -> httpx.Response:
-        """Intercept the HTTP backend before any socket can open."""
-        requests.append(request.method)
-        code, body = next(replies)
-        return httpx.Response(code, json=body)
-
-    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", serve)
+def test_chat_failover_and_usage(settings, tmp_path, monkeypatch, mock_deepseek) -> None:
+    """Distinguish unsent requests, HTTP rejections, malformed replies, and success."""
+    choices = [{"message": {"content": "ready"}}]
+    requests = mock_deepseek(
+        (401, {"error": {"message": "invalid credential"}}),
+        (200, {"choices": choices, "usage": {"total_tokens": "invalid integer"}}),
+        (200, {"choices": choices, "usage": {"total_tokens": 8}}),
+    )
     monkeypatch.setattr(asyncio, "sleep", AsyncMock())
     tracker = UsageTracker(tmp_path)
-    transport = GeminiTransport()
 
     async def run_scenario() -> None:
-        """Compare local rejection, HTTP rejection, invalid response and success."""
-        try:
+        async with aclosing(DeepSeekTransport()) as transport:
             invalid = InstrumentedLLMClient(replace(settings, model_id=""), tracker, transport=transport)
             with pytest.raises(LLMError):
                 await ask(invalid)
             assert not requests and tracker.usage_report() == {}
             client = InstrumentedLLMClient(settings, tracker, transport=transport)
             assert (await ask(client)).text == "ready"
-        finally:
-            await transport.aclose()
 
     asyncio.run(run_scenario())
     calls = UsageTracker.load(tmp_path)["meta"]["calls"]
-    assert requests == ["POST", "POST", "POST"]
+    assert [req.headers["Authorization"] for req in requests] == [
+        "Bearer fixture-main", "Bearer fixture-spare", "Bearer fixture-spare",
+    ]
+    assert all("response_format" not in json.loads(req.content) for req in requests)
     assert [call["status"] for call in calls] == ["error", "error_unknown_usage", "ok"]
     assert tracker.partial_call_ids() == [calls[1]["call_id"]]
     assert tracker.usage_report() == {"offline": {"numApiCalls": 3, "totalTokens": 8}}

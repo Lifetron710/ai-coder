@@ -11,7 +11,7 @@ You are a senior Python engineer helping a 4-person UC Irvine SWE 119 team build
 2. **orchestrator_agent replaces requirement_agent.** It reads the brief, extracts requirement IDs (REQ-01…), assumptions, edge cases, public interface, and DYNAMICALLY breaks the work into tasks (a dependency DAG) that it delegates to a pool of **2–3 parallel `coding_agent` worker instances**. It publishes `build_plan.json` + `build_plan.md`.
 3. **coding_agent (2–3 instances)** implement their assigned tasks in parallel (respecting dependencies), later fix APP_BUG reports.
 4. **testing_agent** writes **≥10 test cases (target 12)**, then runs an **internal test-fix loop** with coding_agent: goal ≥80% of collected tests passing; **max 3 retries** (= initial run + up to 3 repair rounds). If 80% is not reached after 3 retries, the **best-so-far version** (app + tests snapshot) is restored and returned. On every failure the testing_agent must TRIAGE whether the cause is a bug in the **application code** (APP_BUG) or a bad assertion in the **test itself** (TEST_BUG), so coding_agent never chases a hallucinated test.
-5. **Model and credentials.** Every agent defaults to `gemini-3.8-flash`. Set `GEMINI_MODEL` to override it. Each teammate supplies a personal `GEMINI_API_KEY` and may supply `GEMINI_API_KEY_BACKUP`. Prefer the primary key whenever it is ready. Log only the labels `primary` and `backup`.
+5. **Model and credentials.** Every agent defaults to `deepseek-flash`. Set `DEEPSEEK_MODEL` to override it. Each teammate supplies a personal `DEEPSEEK_API_KEY` and may supply `DEEPSEEK_API_KEY_BACKUP`. Prefer the primary key whenever it is ready. Log only the labels `primary` and `backup`.
 
 ## Non-negotiable requirements (from both documents)
 - Multi-agent system that communicates through **MCP**; bundled MCP server (stdio) + client; "batteries-included" — runnable using only the README.
@@ -24,21 +24,8 @@ You are a senior Python engineer helping a 4-person UC Irvine SWE 119 team build
 - Vanilla Python files (no notebooks). Root README: installation, model credentials, startup, replaying a run from a clean checkout.
 
 ## Tech stack
-- Python 3.11 (≥3.10 required by `mcp`). Packages (lower-bound pins only): `streamlit>=1.40`, `mcp>=1.2`, `google-genai>=1.0`, `python-dotenv>=1.0`, `pytest>=8.0`, `pypdf>=4.0`, `python-docx>=1.1`.
-- Gemini SDK (`google-genai`), async usage:
-  ```python
-  from google import genai
-  from google.genai import types, errors
-  client = genai.Client(api_key=key)
-  resp = await client.aio.models.generate_content(
-      model=model_id, contents=prompt,
-      config=types.GenerateContentConfig(system_instruction=sys_inst, temperature=0.2,
-          max_output_tokens=N, response_mime_type="application/json"))  # json mode only when requested
-  resp.text; um = resp.usage_metadata  # may be None
-  um.total_token_count, um.prompt_token_count, um.candidates_token_count, um.thoughts_token_count  # any may be None
-  # errors.APIError has .code (HTTP status); errors.ClientError = 4xx, errors.ServerError = 5xx
-  ```
-  Do not rely on `response_schema`; validate JSON in Python.
+- Python 3.11 (≥3.10 required by `mcp`). Packages (lower-bound pins only): `streamlit>=1.40`, `mcp>=1.2`, `httpx>=0.27`, `python-dotenv>=1.0`, `pytest>=8.0`, `pypdf>=4.0`, `python-docx>=1.1`.
+- DeepSeek chat completions use one shared `httpx.AsyncClient`. See `ai_coder/llm_client.py` for the request and response handling. Each POST to `https://api.deepseek.com/chat/completions` uses the leased key as a bearer token. Send system and user messages, and read the answer from `choices[0].message.content`. Validate structured output in Python.
 - MCP SDK:
   ```python
   # server
@@ -131,7 +118,7 @@ Paths inside the plan are PROJECT-RELATIVE (e.g. `daily_digest/core.py`); add `p
 ```
 
 ## Generated-project rules (enforced by prompts and checks)
-- Runtime: Python standard library only; tests: pytest only; `requirements.txt` lists `pytest`. No network in example/tests. External services sit behind an interface with a fixture-backed implementation (default for example/tests) and a live implementation (urllib) used only by the launch command.
+- Runtime: standard library plus `mcp` and `streamlit` when declared by the build plan. Use pytest for tests. The coding worker writes `requirements.txt` from the plan. Use fixture-backed data and model replies in examples and tests. Local MCP over stdio can run in fixture mode. Use external services only in live mode.
 - Time/randomness/storage are injectable (`now=` param, seeded RNG, file path params) so tests are deterministic and use `tmp_path`.
 - `example.py`: non-interactive, deterministic, reads fixtures only, prints readable output, exits 0, runs <30 s.
 - `README.md` (project): copyable setup, launch (live inputs), example, and test commands.
@@ -141,7 +128,7 @@ Paths inside the plan are PROJECT-RELATIVE (e.g. `daily_digest/core.py`); add `p
 ## Interface contracts (signatures are binding across parts)
 ```python
 # ai_coder/config.py [P1]
-KEY_ENV_NAMES = ("GEMINI_API_KEY", "GEMINI_API_KEY_BACKUP")
+KEY_ENV_NAMES = ("DEEPSEEK_API_KEY", "DEEPSEEK_API_KEY_BACKUP")
 @dataclass(frozen=True)
 class Settings:
     model_id: str; api_keys: tuple[tuple[str, str], ...]   # configured (label, key) pairs, primary then backup
@@ -154,7 +141,7 @@ class Settings:
     example_timeout_s: int = 60; pytest_timeout_s: int = 180; mcp_timeout_s: float = 30.0
     max_brief_chars: int = 300_000
 def load_settings(require_keys: bool = True) -> Settings        # loads .env via python-dotenv; values empty or starting with "<"/"YOUR" are treated as unset; raises ValueError if require_keys and none set
-def scrubbed_env(extra: dict[str, str] | None = None) -> dict[str, str]  # os.environ minus any var whose NAME contains GEMINI, GOOGLE, API_KEY, TOKEN, SECRET, PASSWORD (case-insensitive); sets PYTHONDONTWRITEBYTECODE=1, PYTHONHASHSEED=0
+def scrubbed_env(extra: dict[str, str] | None = None) -> dict[str, str]  # os.environ minus any var whose NAME contains DEEPSEEK, GEMINI, GOOGLE, API_KEY, TOKEN, SECRET, PASSWORD (case-insensitive); sets PYTHONDONTWRITEBYTECODE=1, PYTHONHASHSEED=0
 
 # ai_coder/events.py [P1]
 @dataclass
@@ -206,7 +193,7 @@ class TransportError(Exception):
 class Transport(Protocol):
     async def send(self, *, api_key: str, model_id: str, system_instruction: str, prompt: str,
                    json_mode: bool, temperature: float, max_output_tokens: int, timeout_s: float) -> RawResponse: ...
-class GeminiTransport: ...   # implements Transport with google-genai; caches one genai.Client per key
+class DeepSeekTransport: ...   # implements Transport with one HTTP pool and per-request authorization
 class LLMError(RuntimeError):
     def __init__(self, agent: str, call_id: str, detail: str): ...
 @dataclass

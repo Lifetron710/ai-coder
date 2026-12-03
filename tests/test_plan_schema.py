@@ -198,7 +198,7 @@ def test_missing_required_files_fails() -> None:
 
 
 def test_non_stdlib_dependency_fails() -> None:
-    """Third-party runtime dependencies outside {'pytest'} are rejected."""
+    """Third-party packages outside the supported dependency list are rejected."""
     plan = make_valid_plan()
     plan["dependencies"] = ["pytest", "requests"]
     errors = validate_build_plan(plan)
@@ -258,3 +258,20 @@ def test_file_owner_required_files_and_markdown_render() -> None:
     assert "build_digest" in md
     assert "| 1 | T1 |" in md
     assert "| 2 | T4 |" in md
+
+
+def test_case_aliases_cannot_assign_one_file_to_two_workers() -> None:
+    """A plan has to produce distinct files on case-insensitive project volumes."""
+    plan = make_valid_plan()
+    plan["tasks"][1]["files"].append("daily_digest/MODELS.py")
+    assert any("duplicate file ownership" in error.lower() for error in validate_build_plan(plan))
+
+
+def test_malformed_enum_fields_are_reported_as_validation_errors() -> None:
+    """Unexpected JSON shapes should trigger a model repair with field diagnostics."""
+    plan = make_valid_plan()
+    plan["requirements"][0]["priority"] = []
+    plan["public_interface"][0]["kind"] = {}
+    problems = validate_build_plan(plan)
+    assert any("priority" in error for error in problems)
+    assert any("kind" in error for error in problems)

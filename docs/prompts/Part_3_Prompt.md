@@ -31,7 +31,7 @@ ai_coder/code_inspect.py, ai_coder/runner.py, ai_coder/agents/testing_prompts.py
   - a test with no `assert` and no `pytest.raises`
   - `assert True` / constant asserts / `assert x == x`
   - `pytest.skip`/`skipif`/`xfail` usage
-  - imports of non-stdlib modules other than pytest and the package
+  - imports outside the standard library, pytest, the application package, and any supported runtime dependencies declared in the plan
   - `socket`/`urllib`/`requests` usage
   - `time.sleep` > 1 s
   - bare `except:` swallowing inside tests
@@ -117,7 +117,7 @@ Always call `tracker.flush()` in `finally`. Include `partial_usage = tracker.is_
 `python scripts/run_project.py <run-id> [--no-save]`: load settings with `require_keys=False` (replay needs no keys), open the run, call `run_project`, and print example output, test summary (collected/passed/failed/errors, pass %, threshold met), and failure details. Exit with `ExecutionResult.exit_code`. Clear error if the run ID doesn't exist (list the available runs).
 
 ## Tests (offline)
-- test_runner: build a tiny project in tmp_path (package + example.py + 10 tests, 8 passing). Assert the summary counts, pass_rate 0.8, credentials absent in the child env (a test prints `os.environ` keys and checks that `GEMINI_API_KEY`, set in the parent, is missing), a timeout handled with partial output, and a nonzero exit when the example fails.
+- test_runner: build a tiny project in tmp_path (package + example.py + 10 tests, 8 passing). Assert the summary counts, pass_rate 0.8, credentials absent in the child env (a test prints `os.environ` keys and checks that `DEEPSEEK_API_KEY`, set in the parent, is missing), a timeout handled with partial output, and a nonzero exit when the example fails.
 - test_test_loop: FakeTransport scenario where attempt 0 has 1 TEST_BUG + 2 APP_BUG, triage routes only APP_BUG to coding, the fixed suite passes ≥80% at attempt 1, and the loop stops. A second scenario never reaches 80% → exactly 3 retries, and the best snapshot (not the last) is restored. A third scenario: a triage update that turns a test into `assert True` is rejected by the audit.
 
 ## Done criteria

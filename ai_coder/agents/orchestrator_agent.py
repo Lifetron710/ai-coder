@@ -6,14 +6,15 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, ClassVar
 
 from ai_coder.agents.base import BaseAgent
 from ai_coder.agents.prompts import ORCHESTRATOR_SYSTEM, build_orchestrator_prompt
 from ai_coder.events import StageError
-from ai_coder.llm_client import LLMError
+from ai_coder.llm_client import InvalidModelOutput, LLMError
 from ai_coder.mcp_client import HandoffError
-from ai_coder.plan_schema import render_build_plan_md, validate_build_plan
+from ai_coder.plan_schema import PROJECT_TEST_SCRIPT, file_owner, render_build_plan_md, validate_build_plan
 
 
 class OrchestratorAgent(BaseAgent):
@@ -68,6 +69,16 @@ class OrchestratorAgent(BaseAgent):
             )
 
         prompt = build_orchestrator_prompt(brief)
+        requires_project_tests = re.search(
+            rf"(?<![\w./\\-]){re.escape(PROJECT_TEST_SCRIPT)}(?![\w./\\-])", brief
+        ) is not None
+
+        def validate(plan: Any) -> list[str]:
+            """Require the brief's project-level test command to have a coding task owner."""
+            errors = validate_build_plan(plan)
+            if not errors and requires_project_tests and not file_owner(plan, PROJECT_TEST_SCRIPT):
+                errors.append(f"Assign {PROJECT_TEST_SCRIPT} to a coding task as required by the brief.")
+            return errors
 
         # First call uses generate_json's built-in 1-round repair; if still invalid,
         # run one additional explicit repair request listing the validator errors.
@@ -75,10 +86,10 @@ class OrchestratorAgent(BaseAgent):
             plan_obj = await self.ask_json(
                 ORCHESTRATOR_SYSTEM,
                 prompt,
-                validator=validate_build_plan,
+                validator=validate,
             )
         except LLMError as first_err:
-            if "No usable Gemini API keys" in first_err.detail:
+            if not isinstance(first_err, InvalidModelOutput):
                 raise StageError(
                     "orchestrator",
                     f"Orchestrator failed: {first_err.detail}",
@@ -96,7 +107,7 @@ class OrchestratorAgent(BaseAgent):
                     agent=self.name,
                     system_instruction=ORCHESTRATOR_SYSTEM,
                     prompt=repair_prompt,
-                    validator=validate_build_plan,
+                    validator=validate,
                     max_repairs=0,
                 )
                 self.log_event(
@@ -113,7 +124,7 @@ class OrchestratorAgent(BaseAgent):
                 ) from exc
 
         plan_obj = self._normalize_plan(plan_obj)
-        post_errors = validate_build_plan(plan_obj)
+        post_errors = validate(plan_obj)
         if post_errors:
             raise StageError(
                 "orchestrator",

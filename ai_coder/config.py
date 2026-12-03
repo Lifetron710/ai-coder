@@ -13,8 +13,8 @@ from pathlib import Path
 
 import dotenv
 
-KEY_ENV_NAMES = ("GEMINI_API_KEY", "GEMINI_API_KEY_BACKUP")
-_SECRET_MARKERS = ("GEMINI", "GOOGLE", "API_KEY", "TOKEN", "SECRET", "PASSWORD")
+KEY_ENV_NAMES = ("DEEPSEEK_API_KEY", "DEEPSEEK_API_KEY_BACKUP")
+_SECRET_MARKERS = ("DEEPSEEK", "GEMINI", "GOOGLE", "API_KEY", "TOKEN", "SECRET", "PASSWORD")
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -85,9 +85,9 @@ def load_settings(require_keys: bool = True) -> Settings:
     if backup and backup != primary:
         keys.append(("backup", backup))
     if require_keys and not keys:
-        raise ValueError("Set GEMINI_API_KEY in the environment or .env. GEMINI_API_KEY_BACKUP is optional.")
+        raise ValueError("Set DEEPSEEK_API_KEY in the environment or .env. DEEPSEEK_API_KEY_BACKUP is optional.")
     return Settings(
-        model_id=_env_value("GEMINI_MODEL") or "gemini-3.8-flash",
+        model_id=_env_value("DEEPSEEK_MODEL") or "deepseek-flash",
         api_keys=tuple(keys), repo_root=repo_root, runs_dir=repo_root / "runs",
         **_numeric_overrides(),
     )

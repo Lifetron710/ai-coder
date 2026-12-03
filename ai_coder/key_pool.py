@@ -1,6 +1,6 @@
 # Author: <STUDENT_1_NAME> | Student ID: <STUDENT_1_ID>
 # Project: SWE 119 AI Coder (swe119-ai-coder)
-# File: ai_coder/key_pool.py — Select a personal Gemini key for each request.
+# File: ai_coder/key_pool.py — Select a personal DeepSeek key for each request.
 """Primary-first key selection with monotonic cooldowns for parallel coding workers."""
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ class KeyPool:
                 if soonest is None or wait < soonest.wait_s:
                     soonest = KeyLease(label, state.key, wait)
             if soonest is None:
-                raise NoKeyAvailableError("No configured Gemini key is available.")
+                raise NoKeyAvailableError("No configured DeepSeek key is available.")
             return soonest
 
     def mark_rate_limited(self, label: str) -> None:

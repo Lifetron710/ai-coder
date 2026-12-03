@@ -3,7 +3,7 @@
 # File: requirements.txt - Python dependencies shared by all four parts.
 streamlit>=1.40
 mcp>=1.2
-google-genai>=1.0
+httpx>=0.27
 python-dotenv>=1.0
 pytest>=8.0
 pypdf>=4.0

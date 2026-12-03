@@ -32,7 +32,7 @@ class BaseAgent:
 
         Args:
             name: Logical agent or worker name (e.g. 'orchestrator_agent', 'coding_agent_1').
-            llm: Shared instrumented Gemini client that accounts for every request.
+            llm: Shared instrumented DeepSeek client that accounts for every request.
             artifacts: Role-bound MCP ArtifactClient owned by this agent's asyncio task.
             settings: Immutable run configuration.
             logger: Structured JSONL logger for the current run.

@@ -13,7 +13,7 @@ ai_coder/agents/__init__.py, ai_coder/agents/base.py, ai_coder/agents/prompts.py
 - 2–8 tasks with unique IDs. Every file is project-relative, has no `..`, is not under `tests/`, and is owned by EXACTLY one task. `depends_on` references existing IDs and the graph is acyclic.
 - Required files are all owned: `<package>/__init__.py`, `<package>/__main__.py`, `example.py`, `README.md`, `requirements.txt`, every public_interface module, and each `external_services[].fixture`.
 - Every "must" requirement is covered by some task's `req_ids`.
-- `dependencies` ⊆ {"pytest"}.
+- `dependencies` contains only the supported names `pytest`, `mcp`, and `streamlit`. Declare `mcp` and `streamlit` when the brief requires them.
 - `test_strategy.target_count` ≥ 10.
 
 Also implement `render_build_plan_md` (readable Markdown: summary, requirements table, assumptions, edge cases, interface, task table with dependencies), `task_waves` (Kahn's algorithm levels), `file_owner`, and `required_files`.
@@ -23,18 +23,18 @@ Also implement `render_build_plan_md` (readable Markdown: summary, requirements 
 
 ## agents/prompts.py — write the system instructions as module constants (detailed, explicit, model-agnostic)
 
-### ORCHESTRATOR_SYSTEM must instruct Gemini to:
+### ORCHESTRATOR_SYSTEM must instruct DeepSeek to:
 - Act as a lead engineer reading DETAILED requirement documents (possibly several files concatenated with `===== FILE: name =====` separators). The documents are the only source of truth. Extract every functional requirement as a REQ with a verbatim `source_quote`. Never invent features. Put interpretations in `assumptions` with the REQs they affect.
-- Design a small, testable, stdlib-only Python package that follows the generated-project rules (paste those rules into the prompt verbatim).
+- Design a small, testable Python package using the standard library and declared runtime dependencies that follows the generated-project rules (paste those rules into the prompt verbatim).
 - Define a precise `public_interface` (exact signatures, return shapes, exceptions) that is DETERMINISTIC and testable without network: injectable `now`, data paths, and fixture-backed service adapters.
-- DYNAMICALLY decompose the work into 2–8 tasks sized for parallel workers. Group by cohesive modules. Maximize parallelism (independent tasks in the first wave). Every file has exactly one owner. Put the integration artifacts (`__main__.py`, `example.py`, `README.md`, `requirements.txt`, example fixtures) in a final task that depends on the core tasks. Each task gets acceptance criteria and the interface items it must implement.
+- DYNAMICALLY decompose the work into 2–8 tasks sized for parallel workers. Group by cohesive modules. Maximize parallelism (independent tasks in the first wave). Every file has exactly one owner. Put the integration artifacts (`__main__.py`, `example.py`, `README.md`, `requirements.txt`, example fixtures) in a final task that depends on the core tasks. The worker writes `requirements.txt` directly from the validated plan. Each task gets acceptance criteria and the interface items it must implement.
 - Return ONLY JSON matching the build_plan schema (embed the schema in the prompt).
 
 `build_orchestrator_prompt(brief: str) -> str` wraps the brief in clear delimiters.
 
-### CODING_SYSTEM must instruct Gemini to:
+### CODING_SYSTEM must instruct DeepSeek to:
 - Act as one of several parallel workers. Implement ONLY the assigned task's files, exactly matching the plan's public_interface signatures. Import other tasks' modules only through their declared interface (their code may not exist yet if not a dependency).
-- Write complete, runnable stdlib-only code with docstrings, input validation per the edge cases, and the generated-file header line.
+- Write complete, runnable code using the standard library and declared runtime dependencies with docstrings, input validation per the edge cases, and the generated-file header line.
 - If the task owns `example.py`: non-interactive, fixture-only, deterministic, exits 0.
 - If it owns `README.md`: copyable setup/launch/example/test commands.
 - Return JSON `{"files":[{"path": "<project-relative>", "content": "<full file>"}], "notes": "..."}`. Return only files it owns.
@@ -67,7 +67,7 @@ Also implement `render_build_plan_md` (readable Markdown: summary, requirements 
 - Emit progress events for idle/working/done/failed per worker so the GUI can show each worker.
 
 ## Tests (offline, FakeTransport + real MCP server in tmp run dirs)
-- test_plan_schema: a valid sample plan passes. Duplicate file ownership, a cycle, missing required files, a non-stdlib dependency, and an uncovered "must" REQ each fail with a specific message. Check the `task_waves` order.
+- test_plan_schema: a valid sample plan passes. Duplicate file ownership, a cycle, missing required files, an unsupported dependency, and an uncovered "must" REQ each fail with a specific message. Check the `task_waves` order.
 - test_worker_pool: with a 4-task plan (3 independent + 1 integration task depending on all), the fake transport returns valid files per task. Assert `worker_count == 3`, all files written under `project/`, the dependency order respected (the integration task starts after the others), usage counted for each call, and healthy calls attributed to `primary` in `key_usage.json`. Failure injection → `StageError` with stage "coding" and completed files retained.
 
 ## Done criteria

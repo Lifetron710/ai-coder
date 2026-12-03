@@ -71,6 +71,11 @@ def _check_python_syntax(files_map: dict[str, str]) -> dict[str, str]:
     return syntax_errors
 
 
+def _requirements_text(plan: dict) -> str:
+    """Write one installable name per dependency from the validated plan."""
+    return "".join(f"{name}\n" for name in dict.fromkeys([*plan.get("dependencies", []), "pytest"]))
+
+
 class CodingAgent(BaseAgent):
     """Parallel coding worker that owns a subset of project files per task or fix item."""
 
@@ -199,9 +204,13 @@ class CodingAgent(BaseAgent):
             dep_files=dep_files,
         )
 
-        payload = await self.ask_json(CODING_SYSTEM, prompt, validator=_validate_files_envelope)
-        accepted = self._extract_owned_files(payload, allowed, task_id)
-        accepted = await self._repair_syntax(CODING_SYSTEM, prompt, accepted, allowed, task_id)
+        accepted: dict[str, str] = {}
+        if allowed - {"requirements.txt"}:
+            payload = await self.ask_json(CODING_SYSTEM, prompt, validator=_validate_files_envelope)
+            accepted = self._extract_owned_files(payload, allowed, task_id)
+            accepted = await self._repair_syntax(CODING_SYSTEM, prompt, accepted, allowed, task_id)
+        if "requirements.txt" in allowed:
+            accepted["requirements.txt"] = _requirements_text(plan)
 
         # If any owned files were omitted, run one focused follow-up asking only for them.
         missing = [p for p in owned_order if p not in accepted]
@@ -281,6 +290,8 @@ class CodingAgent(BaseAgent):
         payload = await self.ask_json(CODING_FIX_SYSTEM, prompt, validator=_validate_fix_envelope)
         accepted = self._extract_owned_files(payload, allowed, item_id)
         accepted = await self._repair_syntax(CODING_FIX_SYSTEM, prompt, accepted, allowed, item_id)
+        if "requirements.txt" in accepted or ("requirements.txt" in allowed and "requirements.txt" not in allowed_contents):
+            accepted["requirements.txt"] = _requirements_text(plan)
 
         changed_files: list[str] = []
         for rel_path in allowed_order:

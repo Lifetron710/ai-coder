@@ -22,12 +22,12 @@ from ai_coder.config import Settings, load_settings
 
 async def _ping(settings: Settings) -> bool:
     """Send one request per label with retries disabled and usage kept in memory."""
-    from ai_coder.llm_client import GeminiTransport, InstrumentedLLMClient, LLMError
+    from ai_coder.llm_client import DeepSeekTransport, InstrumentedLLMClient, LLMError
     from ai_coder.usage import UsageTracker
 
     tracker = UsageTracker(None)
     success = True
-    async with aclosing(GeminiTransport()) as transport:
+    async with aclosing(DeepSeekTransport()) as transport:
         for label, key in settings.api_keys:
             # Probe this exact credential once, including a backup that normally stays idle.
             probe = replace(settings, api_keys=((label, key),), llm_max_attempts=1)
@@ -56,7 +56,7 @@ def main() -> int:
     labels = [label for label, _ in settings.api_keys]
     print("Configured keys: " + ", ".join(labels) if labels else "No configured keys.")
     ready = bool(labels)
-    for module in ("mcp", "google.genai", "streamlit"):
+    for module in ("mcp", "httpx", "streamlit"):
         try:
             importlib.import_module(module)
         except Exception as exc:
