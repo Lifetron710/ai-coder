@@ -11,7 +11,7 @@ You are a senior Python engineer helping a 4-person UC Irvine SWE 119 team build
 2. **orchestrator_agent replaces requirement_agent.** It reads the brief, extracts requirement IDs (REQ-01…), assumptions, edge cases, public interface, and DYNAMICALLY breaks the work into tasks (a dependency DAG) that it delegates to a pool of **2–3 parallel `coding_agent` worker instances**. It publishes `build_plan.json` + `build_plan.md`.
 3. **coding_agent (2–3 instances)** implement their assigned tasks in parallel (respecting dependencies), later fix APP_BUG reports.
 4. **testing_agent** writes **≥10 test cases (target 12)**, then runs an **internal test-fix loop** with coding_agent: goal ≥80% of collected tests passing; **max 3 retries** (= initial run + up to 3 repair rounds). If 80% is not reached after 3 retries, the **best-so-far version** (app + tests snapshot) is restored and returned. On every failure the testing_agent must TRIAGE whether the cause is a bug in the **application code** (APP_BUG) or a bad assertion in the **test itself** (TEST_BUG), so coding_agent never chases a hallucinated test.
-5. **Model:** every agent's brain is **Gemini 4 Hydrogen**, model ID read from env `GEMINI_MODEL` (default placeholder `gemini-4-hydrogen` — the team must confirm the exact API model string). Four API keys: `GEMINI_API_KEY_STUDENT_1` … `GEMINI_API_KEY_STUDENT_4`. Usage is **spread across the 4 keys** (round-robin per request, with cooldown/failover on rate limits). Keys are never logged or shown; only labels `student_1`…`student_4`.
+5. **Model and credentials.** Every agent defaults to `gemini-3.8-flash`. Set `GEMINI_MODEL` to override it. Each teammate supplies a personal `GEMINI_API_KEY` and may supply `GEMINI_API_KEY_BACKUP`. Prefer the primary key whenever it is ready. Log only the labels `primary` and `backup`.
 
 ## Non-negotiable requirements (from both documents)
 - Multi-agent system that communicates through **MCP**; bundled MCP server (stdio) + client; "batteries-included" — runnable using only the README.
@@ -141,10 +141,10 @@ Paths inside the plan are PROJECT-RELATIVE (e.g. `daily_digest/core.py`); add `p
 ## Interface contracts (signatures are binding across parts)
 ```python
 # ai_coder/config.py [P1]
-KEY_ENV_NAMES = ("GEMINI_API_KEY_STUDENT_1", "GEMINI_API_KEY_STUDENT_2", "GEMINI_API_KEY_STUDENT_3", "GEMINI_API_KEY_STUDENT_4")
+KEY_ENV_NAMES = ("GEMINI_API_KEY", "GEMINI_API_KEY_BACKUP")
 @dataclass(frozen=True)
 class Settings:
-    model_id: str; api_keys: tuple[tuple[str, str], ...]   # (("student_1", key), ...) only real keys
+    model_id: str; api_keys: tuple[tuple[str, str], ...]   # configured (label, key) pairs, primary then backup
     repo_root: Path; runs_dir: Path
     min_coding_workers: int = 2; max_coding_workers: int = 3
     min_tests: int = 10; target_tests: int = 12; pass_threshold: float = 0.80
@@ -174,7 +174,7 @@ class NoKeyAvailableError(RuntimeError): ...
 class KeyLease: label: str; key: str; wait_s: float   # caller sleeps wait_s before using
 class KeyPool:
     def __init__(self, keys: Sequence[tuple[str, str]], cooldown_s: float = 30.0, clock: Callable[[], float] = time.monotonic): ...
-    def acquire(self) -> KeyLease            # round-robin over non-disabled keys; skips cooling keys; if all cooling, returns the soonest with wait_s>0; raises NoKeyAvailableError if all disabled
+    def acquire(self) -> KeyLease            # first ready key in priority order, or the soonest to recover with wait_s>0. Raises NoKeyAvailableError if none are usable.
     def mark_rate_limited(self, label: str) -> None
     def mark_invalid(self, label: str) -> None
     def labels(self) -> list[str]
@@ -349,7 +349,7 @@ def ingest_files(files: list[tuple[str, bytes]]) -> tuple[str, list[dict]]   # c
   N = the part's student number. Keep the angle-bracket placeholders.
 - Google-style docstrings on every function, method, and class. Comments explain WHY (design choices), not just what.
 - Type hints everywhere; `from __future__ import annotations`; `pathlib`; `logging` (never `print` except in CLI scripts and the Streamlit app).
-- Never log, display, or write API keys. Only labels `student_1..4`.
+- Never log, display, or write API keys. Use only the labels `primary` and `backup`.
 - Cross-platform (Windows/macOS/Linux): use `sys.executable`, POSIX-style relative artifact paths, UTF-8 everywhere.
 
 ## Output protocol (for every part)

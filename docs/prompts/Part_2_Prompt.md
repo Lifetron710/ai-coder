@@ -68,7 +68,7 @@ Also implement `render_build_plan_md` (readable Markdown: summary, requirements 
 
 ## Tests (offline, FakeTransport + real MCP server in tmp run dirs)
 - test_plan_schema: a valid sample plan passes. Duplicate file ownership, a cycle, missing required files, a non-stdlib dependency, and an uncovered "must" REQ each fail with a specific message. Check the `task_waves` order.
-- test_worker_pool: with a 4-task plan (3 independent + 1 integration task depending on all), the fake transport returns valid files per task. Assert `worker_count == 3`, all files written under `project/`, the dependency order respected (the integration task starts after the others), usage counted for each call, and `key_usage` labels rotated. Failure injection → `StageError` with stage "coding" and completed files retained.
+- test_worker_pool: with a 4-task plan (3 independent + 1 integration task depending on all), the fake transport returns valid files per task. Assert `worker_count == 3`, all files written under `project/`, the dependency order respected (the integration task starts after the others), usage counted for each call, and healthy calls attributed to `primary` in `key_usage.json`. Failure injection → `StageError` with stage "coding" and completed files retained.
 
 ## Done criteria
 `python -m pytest -q` passes offline, including the Part 1 tests.

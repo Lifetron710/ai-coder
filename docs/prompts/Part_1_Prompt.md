@@ -11,28 +11,26 @@ requirements.txt, .env.example, .gitignore, pytest.ini, runs/.gitkeep (say "empt
 - requirements.txt: the packages from the Tech stack (lower bounds only), with a header comment.
 - .env.example (commented):
   ```
-  GEMINI_MODEL=gemini-4-hydrogen   # placeholder: confirm exact Gemini 4 Hydrogen model ID
-  GEMINI_API_KEY_STUDENT_1=<STUDENT_1_GEMINI_API_KEY>
-  GEMINI_API_KEY_STUDENT_2=<STUDENT_2_GEMINI_API_KEY>
-  GEMINI_API_KEY_STUDENT_3=<STUDENT_3_GEMINI_API_KEY>
-  GEMINI_API_KEY_STUDENT_4=<STUDENT_4_GEMINI_API_KEY>
+  GEMINI_MODEL=gemini-3.8-flash
+  GEMINI_API_KEY=
+  GEMINI_API_KEY_BACKUP=
   ```
   plus optional overrides for numeric settings (e.g. `AI_CODER_MAX_TEST_RETRIES=3`).
 - .gitignore: `.env`, `__pycache__/`, `.venv/`, `.pytest_cache/`, `runs/*/snapshots/`, `*.pyc`. Do NOT ignore `runs/` itself (a demo run is committed for clean-checkout replay).
 - pytest.ini: `testpaths = tests`, `norecursedirs = runs .git .venv`, `asyncio`-free (tests call `asyncio.run` themselves; do not depend on pytest-asyncio).
 
 ### config.py
-- `load_settings()`: `dotenv.load_dotenv(repo_root/".env")` without overriding real env vars; `repo_root` = parent of the `ai_coder` package. Read the 4 key env vars in order and build `api_keys` with labels `student_1..4`, skipping unset or placeholder values (empty, starting with `<`, or starting with `YOUR` case-insensitive). Optional `AI_CODER_*` env overrides for numeric fields (parse safely; ignore invalid values with a logged warning). If `require_keys` and no keys → `ValueError` with a helpful message naming the env vars. Log a warning if fewer than 4 keys are configured (usage cannot be spread evenly).
+- `load_settings()` loads `.env` from the repository root with `override=False`. Build `api_keys` from the personal primary and optional backup. Skip duplicates, blank values, and placeholders starting with `<` or `YOUR` (case-insensitive). Accept a single configured key. If `require_keys` is true and both are missing, raise `ValueError` naming the variables. Parse optional numeric `AI_CODER_*` overrides and log a warning for invalid values.
 - `scrubbed_env()` as in the contract. It is used by the MCP client (server subprocess) and the runner (generated code).
 
 ### events.py
 `ProgressEvent`, `ProgressCallback`, and `StageError` exactly as in the contract. Add `def emit(cb, event)` that calls `cb` if not None and swallows and logs callback exceptions, so a GUI bug can never kill a run.
 
-### key_pool.py — spreading usage across the 4 student keys
-- Strict round-robin cursor across keys, guarded by `threading.Lock`, so consecutive requests (including concurrent requests from parallel workers) rotate student_1 → 2 → 3 → 4 → 1.
+### key_pool.py — personal primary key and optional backup
+- Guard selection with `threading.Lock`. Prefer the primary for every request, including concurrent worker requests. Use the backup while the primary is missing, cooling down, or disabled. Resume using the primary as soon as it is eligible.
 - `mark_rate_limited`: cooldown = `cooldown_s * 2**(consecutive_429s-1)`, capped at 300 s; reset the counter on the next success (add `mark_success(label)`).
 - `mark_invalid`: permanently disabled for this process (401/403/invalid key).
-- Comment clearly why round-robin is used (even spread across student quotas, which the report must explain).
+- Document the key selection order and how cooldown keeps the backup available for failover.
 
 ### usage.py — model usage tracking (graded; comment heavily)
 - `numApiCalls` += 1 for EVERY request actually sent to the provider: retries, JSON-repair re-asks, and failed requests all count. Comment this rule at the increment site.
@@ -41,7 +39,7 @@ requirements.txt, .env.example, .gitignore, pytest.ini, runs/.gitkeep (say "empt
 - Files written atomically (temp file + `os.replace`) on every `record`:
   - `usage.json`: EXACTLY `{"<model_id>": {"numApiCalls": int, "totalTokens": int}}` — nothing else in this file.
   - `usage_meta.json`: `{"partial": bool, "partial_call_ids": [...], "by_agent": {...}, "calls": [CallRecord dicts]}`.
-  - `key_usage.json`: per label `{"numApiCalls", "totalTokens"}` — demonstrates the spread across student keys.
+  - `key_usage.json`: per label `{"numApiCalls", "totalTokens"}` — records which personal key handled each counted request.
 - Thread-safe (`threading.Lock`). `load()` tolerates missing/corrupt files and returns empty structures.
 
 ### llm_client.py — the ONE instrumented client all agents share
@@ -58,7 +56,7 @@ requirements.txt, .env.example, .gitignore, pytest.ini, runs/.gitkeep (say "empt
   2. Generate a `call_id` (`<agent>-<8 hex>`).
   3. Send, then IMMEDIATELY record a `CallRecord` (success or failure) before deciding anything else.
   4. Log a `llm_call` event to RunLogger (label, status, tokens; never the key, never full prompts — first 200 chars max).
-  5. On rate limit, mark the key and rotate. On an invalid key, disable it and rotate without consuming an attempt more than once per key. On retryable errors, exponential backoff with jitter (1 s, 2 s, 4 s…).
+  5. On a rate limit, mark the key as cooling. On an invalid key, disable it for this pool. Select the highest-priority available key for the next attempt. Use exponential backoff with jitter for transient failures.
   6. On a non-retryable error, raise `LLMError`.
   
   If all attempts fail, raise `LLMError`. If `logger` sees a missing-usage response, log a `usage_partial` event with the call_id.
@@ -92,8 +90,8 @@ CLI that loads settings, prints the model ID and which key LABELS are configured
 
 ### tests/fakes.py and unit tests (offline, no network, no API keys)
 - `FakeTransport(script)`: `script` is either a list of responses or a callable `(agent_hint_from_system_instruction, prompt) -> str | TransportError`. Supports configurable usage numbers, a `None`-usage mode, and failure injection. It records which api_key labels were used.
-- test_key_pool: round-robin order; cooldown skip; invalid key disabled; all disabled raises.
-- test_usage: exact usage.json shape; retries counted; missing usage → partial with call_id; `error` not partial; `key_usage` spread across 4 labels after 8 calls.
+- test_key_pool: healthy primary under concurrent load, fallback during cooldown, return to primary after cooldown, invalid key disabled, all disabled raises.
+- test_usage: exact usage.json shape; retries counted; missing usage → partial with call_id; `error` not partial; eight healthy requests all attributed to `primary` in `key_usage.json`, and a rate-limit retry attributed to `backup`.
 - test_mcp: spawn the real server over stdio against a `tmp_path` run dir. Coding role cannot write `project/tests/x.py` (HandoffError). Testing role can. Path traversal `../x` rejected. Read/write round trip. Audit file written. Use `asyncio.run` inside tests.
 
 ## Done criteria

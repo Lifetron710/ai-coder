@@ -1,7 +1,7 @@
 # Author: <STUDENT_1_NAME> | Student ID: <STUDENT_1_ID>
 # Project: SWE 119 AI Coder (swe119-ai-coder)
-# File: ai_coder/key_pool.py — Rotate student Gemini keys round-robin for each request.
-"""Round-robin key selection with monotonic cooldowns for parallel coding workers."""
+# File: ai_coder/key_pool.py — Select a personal Gemini key for each request.
+"""Primary-first key selection with monotonic cooldowns for parallel coding workers."""
 
 from __future__ import annotations
 
@@ -35,42 +35,27 @@ class _KeyState:
 
 
 class KeyPool:
-    """Rotate requests round-robin across student keys to spread quota usage evenly."""
+    """Use the first ready key in configuration order, with the backup last."""
 
     def __init__(
         self, keys: Sequence[tuple[str, str]], cooldown_s: float = 30.0,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        """Preserve configuration order and initialize the round-robin cursor."""
+        """Preserve configuration order and allow deterministic cooldown tests."""
         self._states = {label: _KeyState(key) for label, key in keys}
-        self._order = list(self._states)
-        self._cursor = 0
         self._cooldown_s = cooldown_s
         self._clock = clock
         self._lock = threading.Lock()
 
     def acquire(self) -> KeyLease:
-        """Select the next ready key in strict round-robin order under the pool lock.
-
-        Round-robin ensures consecutive requests—including concurrent requests from
-        parallel coding workers—are distributed evenly across student_1..student_4
-        quotas instead of exhausting a single student's key first.
-        """
+        """Prefer the primary when ready. If both are cooling, wait for the first to recover."""
         with self._lock:
-            n = len(self._order)
-            if n == 0:
-                raise NoKeyAvailableError("No configured Gemini key is available.")
             now = self._clock()
             soonest = None
-            for offset in range(n):
-                idx = (self._cursor + offset) % n
-                label = self._order[idx]
-                state = self._states[label]
+            for label, state in self._states.items():
                 if state.disabled:
                     continue
                 if state.ready_at <= now:
-                    # Advance cursor past the selected key so the next request rotates.
-                    self._cursor = (idx + 1) % n
                     return KeyLease(label, state.key, 0.0)
                 wait = state.ready_at - now
                 if soonest is None or wait < soonest.wait_s:

@@ -28,7 +28,7 @@ You are a senior Python engineer helping a 4-person UC Irvine SWE 119 team build
 2. **orchestrator_agent replaces requirement_agent.** It reads the brief, extracts requirement IDs (REQ-01…), assumptions, edge cases, public interface, and DYNAMICALLY breaks the work into tasks (a dependency DAG) that it delegates to a pool of **2–3 parallel `coding_agent` worker instances**. It publishes `build_plan.json` + `build_plan.md`.
 3. **coding_agent (2–3 instances)** implement their assigned tasks in parallel (respecting dependencies), later fix APP_BUG reports.
 4. **testing_agent** writes **≥10 test cases (target 12)**, then runs an **internal test-fix loop** with coding_agent: goal ≥80% of collected tests passing; **max 3 retries** (= initial run + up to 3 repair rounds). If 80% is not reached after 3 retries, the **best-so-far version** (app + tests snapshot) is restored and returned. On every failure the testing_agent must TRIAGE whether the cause is a bug in the **application code** (APP_BUG) or a bad assertion in the **test itself** (TEST_BUG), so coding_agent never chases a hallucinated test.
-5. **Model:** every agent uses Gemini with the model ID from `GEMINI_MODEL` (default placeholder `gemini-4-hydrogen` — the team must confirm the exact API model string). Each teammate supplies a personal `GEMINI_API_KEY` in their local environment and may supply `GEMINI_API_KEY_BACKUP`. Prefer the primary key whenever it is ready. Log only the labels `primary` and `backup`.
+5. **Model and credentials.** Every agent defaults to `gemini-3.8-flash`. Set `GEMINI_MODEL` to override it. Each teammate supplies a personal `GEMINI_API_KEY` and may supply `GEMINI_API_KEY_BACKUP`. Prefer the primary key whenever it is ready. Log only the labels `primary` and `backup`.
 
 ## Non-negotiable requirements (from both documents)
 - Multi-agent system that communicates through **MCP**; bundled MCP server (stdio) + client; "batteries-included" — runnable using only the README.
@@ -396,7 +396,7 @@ requirements.txt, .env.example, .gitignore, pytest.ini, runs/.gitkeep (say "empt
 - requirements.txt: the packages from the Tech stack (lower bounds only), with a header comment.
 - .env.example (commented):
   ```
-  GEMINI_MODEL=gemini-4-hydrogen   # placeholder: confirm exact Gemini 4 Hydrogen model ID
+  GEMINI_MODEL=gemini-3.8-flash
   GEMINI_API_KEY=
   GEMINI_API_KEY_BACKUP=
   ```
@@ -795,7 +795,7 @@ Diagnose the root cause, then output ONLY the corrected files in full (same outp
 
 ## Notes
 
-- **Model ID:** I don't know the exact API string for "Gemini 4 Hydrogen." The prompts use `gemini-4-hydrogen` as a placeholder read from `GEMINI_MODEL`, so confirm the real ID in Google AI Studio and change only `.env`.
+- **Model ID.** Set `GEMINI_MODEL` in `.env` to override the `gemini-3.8-flash` default.
 - **Personal keys:** Each teammate configures their own Gemini primary key. An optional backup handles requests while the primary is unavailable. `key_usage.json` records per-key totals under `primary` and `backup`. `usage.json` keeps the course-required format.
 - **Retries:** "3 retries maximum" means one initial test run plus up to 3 repair rounds, so at most 4 test runs. If 80% isn't reached, the best version (app and tests together) is restored.
 - **Stopping fake tests from winning:**

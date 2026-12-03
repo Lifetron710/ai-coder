@@ -18,7 +18,7 @@ app.py, ai_coder/doc_ingest.py, ai_coder/gui_helpers.py, scripts/smoke_e2e.py, t
 `zip_project(project_dir) -> bytes` (excluding caches); `file_language(path)` for `st.code`; `format_command_result`; `load_run_view(run_dir)` → dict with status, plan, files, usage (`UsageTracker.load`), test loop summary, task assignments, execution output, and the last 200 log lines; `worker_table(events)`.
 
 ## app.py (Streamlit; `streamlit run app.py`)
-- `st.set_page_config(page_title="AI Coder", layout="wide")`. Load settings with `require_keys=False`. The sidebar shows the model ID, configured key LABELS (e.g. "student_1 ✓ … student_4 ✗"), and a warning when no keys are configured (Generate disabled). It never shows key values.
+- `st.set_page_config(page_title="AI Coder", layout="wide")`. Load settings with `require_keys=False`. The sidebar shows the model ID, configured key LABELS (e.g. "primary configured, backup optional"), and a warning when no keys are configured (Generate disabled). It never shows key values.
 - **Describe:**
   - `st.file_uploader(accept_multiple_files=True, type=["md","txt","pdf","docx"], on_change=_on_upload, key="uploads")`. The `_on_upload` callback calls `ingest_files` and writes the text into `st.session_state["brief_text"]`. Do this in a callback, not after the text_area is instantiated, which raises a Streamlit error.
   - `st.text_area("Requirements", key="brief_text", height=320)`.
@@ -33,7 +33,7 @@ app.py, ai_coder/doc_ingest.py, ai_coder/gui_helpers.py, scripts/smoke_e2e.py, t
     3. **Tests**: test files + `reports/test_plan.json` (test → REQ IDs) + the latest triage verdicts table.
     4. **Run instructions**: render the project README.md.
     5. **Run example and tests**: button → `run_project(run_dir, settings, save=True)` inside a spinner. Show example output (`st.code`), exit codes, metrics (collected/passed/failed/errors/pass %/threshold met), failure details in expanders, and timeouts flagged.
-    6. **Model usage**: `st.json(usage)` showing the exact usage.json; if partial → `st.warning` listing the partial call IDs ("see run log"); per-key table (student_1..4) and per-agent table; download button for usage.json.
+    6. **Model usage**: `st.json(usage)` showing the exact usage.json; if partial → `st.warning` listing the partial call IDs ("see run log"); per-key table using the labels saved in `key_usage.json` and per-agent table; download button for usage.json.
     7. **Logs**: tail of run_log.jsonl and mcp_audit.jsonl.
   - "Download project (.zip)" button.
 - Wrap rendering in try/except so one broken artifact shows an error box rather than crashing the page.
@@ -42,7 +42,7 @@ app.py, ai_coder/doc_ingest.py, ai_coder/gui_helpers.py, scripts/smoke_e2e.py, t
 It runs the full Coordinator pipeline in a temporary runs dir with a scripted FakeTransport covering the orchestrator plan, 3 coding tasks + integration task, a 12-test suite, one triage round, and one fix. Then it asserts:
 - state is succeeded
 - `usage.json` has the exact shape
-- `key_usage.json` shows ≥2 labels used
+- `key_usage.json` attributes the scripted successful calls to `primary`
 - `execution_output.json` exists
 - `run_project` exit 0
 
@@ -51,7 +51,7 @@ Label it clearly in the output: "FAKE MODEL — for pipeline verification only, 
 ## README.md (root) must cover
 - Overview and architecture diagram (ASCII): GUI → Coordinator → MCP server (per-agent stdio sessions) → orchestrator_agent → 2–3 coding_agent workers → testing_agent ⇄ coding_agent loop → runner.
 - Agent roles table (reads/writes via MCP, permissions, model). MCP tools table. Test-fix loop explanation (≥10 tests, 80%, 3 retries, best-so-far, APP_BUG vs TEST_BUG triage).
-- Installation (venv, `pip install -r requirements.txt`, Python 3.11). Credentials: copy `.env.example` → `.env`, fill `GEMINI_API_KEY_STUDENT_1..4`, confirm `GEMINI_MODEL`; explain round-robin key spreading; `python scripts/check_setup.py --ping`.
+- Installation (venv, `pip install -r requirements.txt`, Python 3.11). Credentials: copy `.env.example` → `.env`, set your personal `GEMINI_API_KEY`, optionally set `GEMINI_API_KEY_BACKUP`, and confirm `GEMINI_MODEL`. Explain primary-first key selection and the optional live check; `python scripts/check_setup.py --ping`.
 - Startup: `streamlit run app.py`.
 - Replay from a clean checkout: `python scripts/run_project.py <demo-run-id>` (no keys needed).
 - Usage tracking: what is counted and how partial is handled.

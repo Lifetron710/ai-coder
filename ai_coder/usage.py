@@ -77,7 +77,7 @@ class UsageTracker:
             return deepcopy(self._models)
 
     def by_key(self) -> dict[str, dict[str, int]]:
-        """Return counts by key label so a run shows how usage was spread across student keys."""
+        """Return counts by key label so a run shows whether the backup was used."""
         with self._lock:
             return deepcopy(self._keys)
 

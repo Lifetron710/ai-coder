@@ -24,17 +24,15 @@ from tests.fakes import FakeTransport
 from tests.test_plan_schema import make_valid_plan
 
 _FAKE_KEYS = (
-    ("student_1", "fake-key-1"),
-    ("student_2", "fake-key-2"),
-    ("student_3", "fake-key-3"),
-    ("student_4", "fake-key-4"),
+    ("primary", "fake-main"),
+    ("backup", "fake-spare"),
 )
 
 
 def _make_settings(tmp_path: Path) -> Settings:
     """Build test Settings pointing runs_dir inside pytest's tmp_path."""
     return Settings(
-        model_id="gemini-4-hydrogen",
+        model_id="offline",
         api_keys=_FAKE_KEYS,
         repo_root=Path(__file__).resolve().parents[1],
         runs_dir=tmp_path / "runs",
@@ -171,13 +169,9 @@ def test_worker_pool_parallel_dag_and_usage(tmp_path: Path) -> None:
     assert set(finished_order[:3]) == {"T1", "T2", "T3"}
     assert finished_order[3] == "T4"
 
-    # Usage counted for all 4 LLM calls and keys rotated across all 4 student keys.
-    usage = tracker.usage_report()
-    assert usage["gemini-4-hydrogen"]["numApiCalls"] == 4
-    assert usage["gemini-4-hydrogen"]["totalTokens"] == 60
-    key_usage = tracker.by_key()
-    assert set(key_usage.keys()) == {"student_1", "student_2", "student_3", "student_4"}
-    assert all(bucket["numApiCalls"] == 1 for bucket in key_usage.values())
+    # All parallel workers use the healthy primary.
+    assert tracker.usage_report()[settings.model_id] == {"numApiCalls": 4, "totalTokens": 60}
+    assert tracker.by_key() == {"primary": {"numApiCalls": 4, "totalTokens": 60}}
 
     # task_assignments.json persisted with all 4 tasks.
     assignments = store.read_json("reports/task_assignments.json")
@@ -267,7 +261,7 @@ def test_orchestrator_plan_and_repair(tmp_path: Path) -> None:
     assert "pytest" in published["dependencies"]
     assert store.exists("build_plan.json")
     assert store.exists("build_plan.md")
-    assert tracker.usage_report()["gemini-4-hydrogen"]["numApiCalls"] == 3
+    assert tracker.usage_report()[settings.model_id]["numApiCalls"] == 3
 
 
 def test_run_fixes_merges_overlapping_files_and_collects_disputes(tmp_path: Path) -> None:

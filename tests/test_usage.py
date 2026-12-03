@@ -29,18 +29,8 @@ from tests.fakes import FakeTransport
 
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
-    """Make four student fixture keys without reading real credentials."""
-    return Settings(
-        "offline",
-        (
-            ("student_1", "fixture-key-1"),
-            ("student_2", "fixture-key-2"),
-            ("student_3", "fixture-key-3"),
-            ("student_4", "fixture-key-4"),
-        ),
-        tmp_path,
-        tmp_path,
-    )
+    """Make a personal primary and optional spare without reading real credentials."""
+    return Settings("offline", (("primary", "fixture-main"), ("backup", "fixture-spare")), tmp_path, tmp_path)
 
 
 async def ask(client: InstrumentedLLMClient, agent: str = "coding_agent_1") -> LLMResult:
@@ -53,11 +43,11 @@ def test_key_disabled_while_waiting_is_never_sent(
 ) -> None:
     """A second worker can disable the last cooling key while this worker waits for it."""
     pool = KeyPool(settings.api_keys[:1])
-    pool.mark_rate_limited("student_1")
+    pool.mark_rate_limited("primary")
 
     async def disable_during_wait(_: float) -> None:
         """Simulate another outstanding request returning an invalid-key error."""
-        pool.mark_invalid("student_1")
+        pool.mark_invalid("primary")
 
     monkeypatch.setattr(asyncio, "sleep", disable_during_wait)
     tracker = UsageTracker(None)
@@ -69,7 +59,7 @@ def test_key_disabled_while_waiting_is_never_sent(
 
 
 def test_concurrent_requests_persist_exact_aggregates(settings: Settings, tmp_path: Path) -> None:
-    """Share the client across eight tasks and verify usage spreads evenly across all four keys."""
+    """Share the client across eight tasks and verify all healthy requests use the primary."""
     transport = FakeTransport(["ok"] * 8, usage=(2, 3, 9),
                               key_labels={key: label for label, key in settings.api_keys})
     tracker = UsageTracker(tmp_path)
@@ -82,15 +72,12 @@ def test_concurrent_requests_persist_exact_aggregates(settings: Settings, tmp_pa
     results = asyncio.run(run_all())
     assert len({r.call_id for r in results}) == 8
     assert all(re.fullmatch(r"coding_agent_[12]-[0-9a-f]{8}", r.call_id) for r in results)
-    assert transport.key_labels == [
-        "student_1", "student_2", "student_3", "student_4",
-        "student_1", "student_2", "student_3", "student_4",
-    ]
+    assert transport.key_labels == ["primary"] * 8
     assert json.loads((tmp_path / "usage.json").read_text("utf-8")) == {
         "offline": {"numApiCalls": 8, "totalTokens": 72},
     }
     saved = UsageTracker.load(tmp_path)
-    assert saved["keys"] == {f"student_{i}": {"numApiCalls": 2, "totalTokens": 18} for i in range(1, 5)}
+    assert saved["keys"] == {"primary": {"numApiCalls": 8, "totalTokens": 72}}
     assert saved["meta"]["by_agent"]["coding_agent_1"] == {"numApiCalls": 4, "totalTokens": 36}
 
 
@@ -98,17 +85,13 @@ def test_http_retry_and_missing_usage(settings: Settings, tmp_path: Path, monkey
     """Count a 429 and its successful retry, identifying only the tokenless response as partial."""
     monkeypatch.setattr(asyncio, "sleep", AsyncMock())
     secret = settings.api_keys[0][1]
-    transport = FakeTransport(
-        [TransportError(secret, 429, True, True, False, False), "ok"],
-        usage=None,
-        key_labels={key: label for label, key in settings.api_keys},
-    )
+    transport = FakeTransport([TransportError(secret, 429, True, True, False, False), "ok"], usage=None)
     tracker = UsageTracker(tmp_path)
     client = InstrumentedLLMClient(settings, tracker, logger=RunLogger(tmp_path), transport=transport)
     result = asyncio.run(ask(client))
-    assert result.attempts == 2 and result.key_label == "student_2"
-    assert tracker.by_key() == {"student_1": {"numApiCalls": 1, "totalTokens": 0},
-                                "student_2": {"numApiCalls": 1, "totalTokens": 0}}
+    assert result.attempts == 2 and result.key_label == "backup"
+    assert tracker.by_key() == {"primary": {"numApiCalls": 1, "totalTokens": 0},
+                                "backup": {"numApiCalls": 1, "totalTokens": 0}}
     assert tracker.usage_report() == {"offline": {"numApiCalls": 2, "totalTokens": 0}}
     assert tracker.is_partial() and tracker.partial_call_ids() == [result.call_id]
     calls = UsageTracker.load(tmp_path)["meta"]["calls"]
@@ -118,8 +101,8 @@ def test_http_retry_and_missing_usage(settings: Settings, tmp_path: Path, monkey
     assert secret not in json.dumps([calls, events])
 
 
-def test_invalid_key_fails_over_for_later_requests(settings: Settings) -> None:
-    """Disable a rejected key once, then rotate across the remaining healthy student keys."""
+def test_invalid_primary_fails_over_for_later_requests(settings: Settings) -> None:
+    """Disable a rejected primary once, then use the backup for the retry and next request."""
     fake = FakeTransport(
         [TransportError("invalid key", 403, False, False, True, False), "ok", "ok"],
         key_labels={key: label for label, key in settings.api_keys},
@@ -133,10 +116,9 @@ def test_invalid_key_fails_over_for_later_requests(settings: Settings) -> None:
         assert (await ask(client)).attempts == 1
 
     asyncio.run(run_requests())
-    assert fake.key_labels == ["student_1", "student_2", "student_3"]
-    assert tracker.by_key() == {"student_1": {"numApiCalls": 1, "totalTokens": 0},
-                                "student_2": {"numApiCalls": 1, "totalTokens": 5},
-                                "student_3": {"numApiCalls": 1, "totalTokens": 5}}
+    assert fake.key_labels == ["primary", "backup", "backup"]
+    assert tracker.by_key() == {"primary": {"numApiCalls": 1, "totalTokens": 0},
+                                "backup": {"numApiCalls": 2, "totalTokens": 10}}
 
 
 def test_json_repairs_and_outer_document(settings: Settings, tmp_path: Path) -> None:
@@ -158,7 +140,7 @@ def test_json_repairs_and_outer_document(settings: Settings, tmp_path: Path) -> 
         validator=lambda value: [] if isinstance(value, list) and value else ["expected a nonempty list"],
         max_repairs=2,
     ))
-    assert value == [{"item": "}"}] and result.key_label == "student_3"
+    assert value == [{"item": "}"}] and result.key_label == "primary"
     assert len(prompts) == 3 and "expected a nonempty list" in prompts[2]
     assert "build a list" in prompts[2] and "corrected JSON only" in prompts[2]
     assert tracker.usage_report() == {"offline": {"numApiCalls": 3, "totalTokens": 15}}
