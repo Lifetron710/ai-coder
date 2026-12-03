@@ -166,6 +166,9 @@ def load_run_view(run_dir: Path) -> dict:
         else:
             usage["usage"] = model_totals
 
+    test_plan = read_artifact("reports/test_plan.json")
+    test_plan.setdefault("tests", test_plan.get("test_plan", []))
+
     return {
         "status": read_artifact("status.json"),
         "plan": read_artifact("build_plan.json"),
@@ -174,7 +177,7 @@ def load_run_view(run_dir: Path) -> dict:
         "usage_file": usage_file,
         "loop": read_artifact("reports/test_loop_summary.json"),
         "assignments": read_artifact("reports/task_assignments.json"),
-        "test_plan": read_artifact("reports/test_plan.json"),
+        "test_plan": test_plan,
         "triage": read_artifact(f"reports/{latest.name}") if latest else {},
         "execution": read_artifact("execution_output.json"),
         "execution_text": read_artifact("execution_output.txt", kind="text"),
