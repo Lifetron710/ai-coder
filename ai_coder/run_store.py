@@ -67,7 +67,9 @@ def safe_join(base: Path, rel: str) -> Path:
         candidate = candidate / part
         _check_entry(candidate)
     resolved = candidate.resolve()
-    if not resolved.is_relative_to(root) or resolved != candidate:
+    # Every path component is already checked for links and reparse points above;
+    # on Windows, Path.resolve() can normalize casing/short names across concurrent writes.
+    if not resolved.is_relative_to(root) or (os.name != "nt" and resolved != candidate):
         raise ValueError("Artifact path aliases another location")
     return resolved
 

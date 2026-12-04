@@ -163,10 +163,22 @@ def run_command(cmd: list[str], cwd: Path, timeout_s: int) -> CommandResult:
             with _command_tree(process) as terminate:
                 try:
                     stdout, stderr = process.communicate(input="1" if windows else None, timeout=timeout_s)
-                except subprocess.TimeoutExpired:
+                except subprocess.TimeoutExpired as exc:
                     timed_out = True
                     terminate()
-                    stdout, stderr = process.communicate()
+                    try:
+                        stdout, stderr = process.communicate(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        if process.stdout:
+                            process.stdout.close()
+                        if process.stderr:
+                            process.stderr.close()
+                        process.wait(timeout=2)
+                        raw_out = exc.stdout or b""
+                        raw_err = exc.stderr or b""
+                        stdout = raw_out.decode("utf-8", errors="replace") if isinstance(raw_out, bytes) else raw_out
+                        stderr = raw_err.decode("utf-8", errors="replace") if isinstance(raw_err, bytes) else raw_err
     except OSError as error:
         return CommandResult(cmd, 1, "", str(error), monotonic() - start, False)
 
