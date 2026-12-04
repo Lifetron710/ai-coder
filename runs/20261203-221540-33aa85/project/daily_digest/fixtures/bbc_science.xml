@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>BBC News - Science &amp; Environment</title>
+    <link>https://www.bbc.co.uk/news/science_and_environment</link>
+    <description>BBC News - Science &amp; Environment</description>
+    <item>
+      <title>New battery breakthrough promises longer lasting phones</title>
+      <link>https://www.bbc.co.uk/news/science-environment-12345678</link>
+      <description>Researchers have developed a new battery material that could significantly extend the life of consumer electronics. The breakthrough was announced at a conference in London.</description>
+      <pubDate>Mon, 02 Dec 2024 10:00:00 GMT</pubDate>
+      <guid>https://www.bbc.co.uk/news/science-environment-12345678</guid>
+    </item>
+    <item>
+      <title>Astronomers discover a new exoplanet in the habitable zone</title>
+      <link>https://www.bbc.co.uk/news/science-environment-23456789</link>
+      <description>A team of astronomers has identified a new exoplanet that may have conditions suitable for liquid water. The planet orbits a nearby red dwarf star.</description>
+      <pubDate>Mon, 02 Dec 2024 08:30:00 GMT</pubDate>
+      <guid>https://www.bbc.co.uk/news/science-environment-23456789</guid>
+    </item>
+    <item>
+      <title>Climate report warns of accelerating sea level rise</title>
+      <link>https://www.bbc.co.uk/news/science-environment-34567890</link>
+      <description>A new international climate assessment says sea levels are rising faster than previously thought. The report calls for urgent action to reduce emissions.</description>
+      <pubDate>Sun, 01 Dec 2024 18:00:00 GMT</pubDate>
+      <guid>https://www.bbc.co.uk/news/science-environment-34567890</guid>
+    </item>
+  </channel>
+</rss>

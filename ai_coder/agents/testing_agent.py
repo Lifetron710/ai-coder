@@ -1,4 +1,4 @@
-# Author: <STUDENT_3_NAME> | Student ID: <STUDENT_3_ID>
+# Author: Helin Yin | Student ID: 96091720
 # Project: SWE 119 AI Coder (swe119-ai-coder)
 # File: ai_coder/agents/testing_agent.py — Write requirement-driven suites and triage failures.
 """Testing agent that writes pytest suites and classifies failures with evidence over MCP."""
@@ -12,7 +12,7 @@ from typing import Any, Callable, ClassVar
 
 from ai_coder.agents.base import BaseAgent
 from ai_coder.agents.testing_prompts import TEST_WRITER_SYSTEM, TRIAGE_SYSTEM
-from ai_coder.code_inspect import audit_test_source
+from ai_coder.code_inspect import audit_test_source, local_test_modules
 from ai_coder.events import StageError
 from ai_coder.llm_client import LLMError
 from ai_coder.mcp_client import HandoffError
@@ -341,10 +341,13 @@ class TestingAgent(BaseAgent):
         dependencies = plan.get("dependencies", [])
         applied: list[dict] = []
         rejected: list[dict] = []
+        paths = await self.artifacts.list("project/tests/")
+        local_modules = local_test_modules([path.removeprefix("project/") for path in paths])
         for update in updates:
             path = _normalize(update["path"])
             content = update["content"]
-            problems = (audit_test_source(path, content, packages, dependencies=dependencies)
+            problems = (audit_test_source(path, content, packages, dependencies=dependencies,
+                                          local_modules=local_modules)
                         if path.endswith(".py") else [])
             if problems:
                 rejected.append({"path": path, "problems": problems})

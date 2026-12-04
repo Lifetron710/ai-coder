@@ -1,4 +1,4 @@
-# Author: <STUDENT_3_NAME> | Student ID: <STUDENT_3_ID>
+# Author: Helin Yin | Student ID: 96091720
 # Project: SWE 119 AI Coder (swe119-ai-coder)
 # File: tests/test_test_loop.py — Exercise the test/fix loop against an offline number package.
 """Run generated pytest suites, agent handoffs and snapshot restoration with scripted replies."""
@@ -250,3 +250,16 @@ def test_cancelled_pytest_finishes_before_retry_snapshot_is_restored(
     assert not store.exists("project/retry-output.txt")
     summary = store.read_json("reports/test_loop_summary.json")
     assert summary["interrupted"] == "test_loop" and summary["best_attempt"] == 0
+
+
+def test_release_project_repairs_even_above_eighty_percent(tmp_path: Path, monkeypatch) -> None:
+    import copy
+
+    plan = copy.deepcopy(_PLAN)
+    plan["tasks"][0]["files"].append("scripts/run_all_tests.py")
+    monkeypatch.setitem(_PLAN, "tasks", plan["tasks"])
+    store, settings = _project(tmp_path, (9,))
+    replies = [_initial_suite(_suite()), _triage((9,)), _fix(())]
+    outcome = asyncio.run(_run(store, settings, replies, []))
+    assert [record.passed for record in outcome.history] == [9, 10]
+    assert outcome.met_threshold

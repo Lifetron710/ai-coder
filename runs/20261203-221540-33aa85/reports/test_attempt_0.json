@@ -1,0 +1,44 @@
+{
+  "attempt": 0,
+  "collected": 13,
+  "passed": 11,
+  "failed": 2,
+  "errors": 0,
+  "pass_rate": 0.8461538461538461,
+  "valid_suite": true,
+  "triage_counts": {},
+  "snapshot_label": "attempt_0",
+  "skipped": 0,
+  "failures": [
+    {
+      "test_id": "tests/test_daily_digest.py::test_deduplication_and_grouping",
+      "kind": "failure",
+      "message": "AssertionError: assert 1 == 2\n +  where 1 = len([DigestStory(headline='New Battery Breakthrough!', normalized_headline='new battery breakthrough', publisher_count=2, ...2-02T10:15:00+00:00', source_links=['https://example.com/story1', 'https://example.com/story2'], summary_sentences=[])])",
+      "traceback": "def test_deduplication_and_grouping():\n        \"\"\"REQ-04 / EDGE-03 / EDGE-04: Duplicate URLs removed; matching headlines grouped.\"\"\"\n        articles = [\n            _make_article(\n                \"New Battery Breakthrough!\",\n                \"https://example.com/story1\",\n                \"2024-12-02T10:00:00+00:00\",\n                publisher=\"BBC News\",\n            ),\n            _make_article(\n                \"new battery breakthrough\",\n                \"https://example.com/story2\",\n                \"2024-12-02T10:15:00+00:00\",\n                publisher=\"The Guardian\",\n            ),\n            _make_article(\n                \"Duplicate URL\",\n                \"https://example.com/story1\",\n                \"2024-12-02T09:00:00+00:00\",\n                publisher=\"BBC News\",\n            ),\n        ]\n    \n        stories = deduplicate_and_group(articles)\n>       assert len(stories) == 2\nE       AssertionError: assert 1 == 2\nE        +  where 1 = len([DigestStory(headline='New Battery Breakthrough!', normalized_headline='new battery breakthrough', publisher_count=2, ...2-02T10:15:00+00:00', source_links=['https://example.com/story1', 'https://example.com/story2'], summary_sentences=[])])\n\ntests/test_daily_digest.py:253: AssertionError"
+    },
+    {
+      "test_id": "tests/test_daily_digest.py::test_ranking_by_publisher_count_and_tie_breaking",
+      "kind": "failure",
+      "message": "AssertionError: assert ['Delta', 'Al...amma', 'Beta'] == ['Gamma', 'Be...lta', 'Alpha']\n  \n  At index 0 diff: 'Delta' != 'Gamma'\n  Use -v to get more diff",
+      "traceback": "def test_ranking_by_publisher_count_and_tie_breaking():\n        \"\"\"REQ-05: Ranking orders by publisher count, then newest time, then normalized headline.\"\"\"\n        stories = [\n            DigestStory(\n                headline=\"Alpha\",\n                normalized_headline=\"alpha\",\n                publisher_count=1,\n                newest_published_utc=\"2024-12-02T10:00:00+00:00\",\n                source_links=[\"https://example.com/alpha\"],\n            ),\n            DigestStory(\n                headline=\"Beta\",\n                normalized_headline=\"beta\",\n                publisher_count=2,\n                newest_published_utc=\"2024-12-02T09:00:00+00:00\",\n                source_links=[\"https://example.com/beta\"],\n            ),\n            DigestStory(\n                headline=\"Gamma\",\n                normalized_headline=\"gamma\",\n                publisher_count=2,\n                newest_published_utc=\"2024-12-02T11:00:00+00:00\",\n                source_links=[\"https://example.com/gamma\"],\n            ),\n            DigestStory(\n                headline=\"Delta\",\n                normalized_headline=\"delta\",\n                publisher_count=1,\n                newest_published_utc=\"2024-12-02T12:00:00+00:00\",\n                source_links=[\"https://example.com/delta\"],\n            ),\n        ]\n    \n        ranked = rank_stories(stories)\n        # Expected order:\n        # 1. Gamma (publisher_count=2, newest 11:00)\n        # 2. Beta  (publisher_count=2, newest 09:00)\n        # 3. Delta (publisher_count=1, newest 12:00)\n        # 4. Alpha (publisher_count=1, newest 10:00)\n>       assert [s.headline for s in ranked] == [\"Gamma\", \"Beta\", \"Delta\", \"Alpha\"]\nE       AssertionError: assert ['Delta', 'Al...amma', 'Beta'] == ['Gamma', 'Be...lta', 'Alpha']\nE         \nE         At index 0 diff: 'Delta' != 'Gamma'\nE         Use -v to get more diff\n\ntests/test_daily_digest.py:314: AssertionError"
+    }
+  ],
+  "audit_problems": [],
+  "command": {
+    "cmd": [
+      "/Users/dasein/Downloads/sanitycheck119/ai-coder/.venv/bin/python",
+      "-m",
+      "pytest",
+      "tests",
+      "-q",
+      "-p",
+      "no:cacheprovider",
+      "--junitxml=/Users/dasein/Downloads/119final工作路径/ai-coder/runs/20261203-221540-33aa85/reports/junit_attempt_0.xml"
+    ],
+    "exit_code": 1,
+    "stdout": ".......FF....                                                            [100%]\n=================================== FAILURES ===================================\n_______________________ test_deduplication_and_grouping ________________________\n\n    def test_deduplication_and_grouping():\n        \"\"\"REQ-04 / EDGE-03 / EDGE-04: Duplicate URLs removed; matching headlines grouped.\"\"\"\n        articles = [\n            _make_article(\n                \"New Battery Breakthrough!\",\n                \"https://example.com/story1\",\n                \"2024-12-02T10:00:00+00:00\",\n                publisher=\"BBC News\",\n            ),\n            _make_article(\n                \"new battery breakthrough\",\n                \"https://example.com/story2\",\n                \"2024-12-02T10:15:00+00:00\",\n                publisher=\"The Guardian\",\n            ),\n            _make_article(\n                \"Duplicate URL\",\n                \"https://example.com/story1\",\n                \"2024-12-02T09:00:00+00:00\",\n                publisher=\"BBC News\",\n            ),\n        ]\n    \n        stories = deduplicate_and_group(articles)\n>       assert len(stories) == 2\nE       AssertionError: assert 1 == 2\nE        +  where 1 = len([DigestStory(headline='New Battery Breakthrough!', normalized_headline='new battery breakthrough', publisher_count=2, ...2-02T10:15:00+00:00', source_links=['https://example.com/story1', 'https://example.com/story2'], summary_sentences=[])])\n\ntests/test_daily_digest.py:253: AssertionError\n_______________ test_ranking_by_publisher_count_and_tie_breaking _______________\n\n    def test_ranking_by_publisher_count_and_tie_breaking():\n        \"\"\"REQ-05: Ranking orders by publisher count, then newest time, then normalized headline.\"\"\"\n        stories = [\n            DigestStory(\n                headline=\"Alpha\",\n                normalized_headline=\"alpha\",\n                publisher_count=1,\n                newest_published_utc=\"2024-12-02T10:00:00+00:00\",\n                source_links=[\"https://example.com/alpha\"],\n            ),\n            DigestStory(\n                headline=\"Beta\",\n                normalized_headline=\"beta\",\n                publisher_count=2,\n                newest_published_utc=\"2024-12-02T09:00:00+00:00\",\n                source_links=[\"https://example.com/beta\"],\n            ),\n            DigestStory(\n                headline=\"Gamma\",\n                normalized_headline=\"gamma\",\n                publisher_count=2,\n                newest_published_utc=\"2024-12-02T11:00:00+00:00\",\n                source_links=[\"https://example.com/gamma\"],\n            ),\n            DigestStory(\n                headline=\"Delta\",\n                normalized_headline=\"delta\",\n                publisher_count=1,\n                newest_published_utc=\"2024-12-02T12:00:00+00:00\",\n                source_links=[\"https://example.com/delta\"],\n            ),\n        ]\n    \n        ranked = rank_stories(stories)\n        # Expected order:\n        # 1. Gamma (publisher_count=2, newest 11:00)\n        # 2. Beta  (publisher_count=2, newest 09:00)\n        # 3. Delta (publisher_count=1, newest 12:00)\n        # 4. Alpha (publisher_count=1, newest 10:00)\n>       assert [s.headline for s in ranked] == [\"Gamma\", \"Beta\", \"Delta\", \"Alpha\"]\nE       AssertionError: assert ['Delta', 'Al...amma', 'Beta'] == ['Gamma', 'Be...lta', 'Alpha']\nE         \nE         At index 0 diff: 'Delta' != 'Gamma'\nE         Use -v to get more diff\n\ntests/test_daily_digest.py:314: AssertionError\n=========================== short test summary info ============================\nFAILED tests/test_daily_digest.py::test_deduplication_and_grouping - Assertio...\nFAILED tests/test_daily_digest.py::test_ranking_by_publisher_count_and_tie_breaking\n2 failed, 11 passed in 0.23s\n",
+    "stderr": "",
+    "duration_s": 0.42409437499009073,
+    "timed_out": false
+  }
+}

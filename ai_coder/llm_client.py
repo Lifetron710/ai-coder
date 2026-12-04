@@ -1,4 +1,4 @@
-# Author: <STUDENT_1_NAME> | Student ID: <STUDENT_1_ID>
+# Author: Tony Yuxiang Pan | Student ID: 11233108
 # Project: SWE 119 AI Coder (swe119-ai-coder)
 # File: ai_coder/llm_client.py — Send DeepSeek requests and account for each attempt.
 """Shared asynchronous model client for all agents in a run."""
@@ -39,12 +39,15 @@ class RawResponse:
         known = [n for n in (self.prompt_tokens, self.output_tokens) if n is not None]
         return sum(known) if known else None
 
+    def has_complete_usage(self) -> bool:
+        return self.total_tokens is not None or (self.prompt_tokens is not None and self.output_tokens is not None)
+
     def require_text(self) -> RawResponse:
         """Carry billed usage into the retry path when the model returns no text."""
         if self.text and self.text.strip():
             return self
         error = TransportError("The model returned no text.", None, True, False, False,
-                               self.reported_total() is None)
+                               not self.has_complete_usage())
         error.response = self
         raise error
 
@@ -82,7 +85,7 @@ class Transport(Protocol):
 def _http_failure(status: int) -> TransportError:
     """Classify HTTP rejections without retaining response bodies or headers."""
     limited = status == 429
-    invalid = status in (401, 403)
+    invalid = status in (401, 402, 403)
     detail = {
         401: "DeepSeek rejected the API key.",
         403: "DeepSeek denied access for this API key.",
@@ -236,12 +239,13 @@ class InstrumentedLLMClient:
         if error is not None:
             status = "error_unknown_usage" if error.unknown_usage else "error"
         else:
-            status = "ok_no_usage" if total is None else "ok"
+            status = "ok" if response is not None and response.has_complete_usage() else "ok_no_usage"
         self.tracker.record(CallRecord(
             call_id=call_id, timestamp=datetime.now(timezone.utc).isoformat(), agent=agent,
             model_id=self.settings.model_id, key_label=key_label, attempt=attempt, status=status,
             prompt_tokens=response.prompt_tokens if response else None,
-            output_tokens=response.output_tokens if response else None, total_tokens=total, error=detail,
+            output_tokens=response.output_tokens if response else None,
+            total_tokens=response.total_tokens if response else None, error=detail,
         ))
         if self.logger is not None:
             self.logger.log("llm_call", call_id=call_id, agent=agent, model_id=self.settings.model_id,

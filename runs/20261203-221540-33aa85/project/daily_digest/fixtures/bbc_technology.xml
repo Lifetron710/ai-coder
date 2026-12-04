@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>BBC News - Technology</title>
+    <link>https://www.bbc.co.uk/news/technology</link>
+    <description>BBC News - Technology</description>
+    <item>
+      <title>New battery breakthrough promises longer lasting phones</title>
+      <link>https://www.bbc.co.uk/news/technology-45678901</link>
+      <description>Researchers have developed a new battery material that could significantly extend the life of consumer electronics. The breakthrough was announced at a conference in London.</description>
+      <pubDate>Mon, 02 Dec 2024 09:45:00 GMT</pubDate>
+      <guid>https://www.bbc.co.uk/news/technology-45678901</guid>
+    </item>
+    <item>
+      <title>Major social media platform announces new privacy controls</title>
+      <link>https://www.bbc.co.uk/news/technology-56789012</link>
+      <description>The company says the new settings will give users more control over their personal data. Privacy advocates have cautiously welcomed the move.</description>
+      <pubDate>Mon, 02 Dec 2024 07:15:00 GMT</pubDate>
+      <guid>https://www.bbc.co.uk/news/technology-56789012</guid>
+    </item>
+    <item>
+      <title>Quantum computing startup raises record funding round</title>
+      <link>https://www.bbc.co.uk/news/technology-67890123</link>
+      <description>The startup plans to use the investment to build a commercial quantum computer. Experts say the technology is still years away from widespread use.</description>
+      <pubDate>Sun, 01 Dec 2024 16:30:00 GMT</pubDate>
+      <guid>https://www.bbc.co.uk/news/technology-67890123</guid>
+    </item>
+  </channel>
+</rss>

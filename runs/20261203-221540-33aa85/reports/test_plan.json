@@ -1,0 +1,102 @@
+{
+  "test_plan": [
+    {
+      "test_id": "tests/test_daily_digest.py::test_science_only_selection",
+      "req_ids": [
+        "REQ-01"
+      ],
+      "derivation": "Calls build_digest with categories=['Science'] and verifies that no Technology-only headlines appear, confirming only Science feeds were fetched and shown."
+    },
+    {
+      "test_id": "tests/test_daily_digest.py::test_both_categories_in_one_digest",
+      "req_ids": [
+        "REQ-01"
+      ],
+      "derivation": "Calls build_digest with both categories and asserts that headlines from both Science and Technology appear in the combined digest."
+    },
+    {
+      "test_id": "tests/test_daily_digest.py::test_story_limit_applied_after_ranking",
+      "req_ids": [
+        "REQ-05"
+      ],
+      "derivation": "Uses story_limit=2 and checks that the top-ranked story (publisher_count=2) is included, proving the limit is applied after ranking."
+    },
+    {
+      "test_id": "tests/test_daily_digest.py::test_brief_output_one_sentence_and_source_link",
+      "req_ids": [
+        "REQ-06"
+      ],
+      "derivation": "Builds a Brief digest and asserts exactly one summary sentence and at least one source link for the story."
+    },
+    {
+      "test_id": "tests/test_daily_digest.py::test_standard_output_up_to_three_sentences_and_source_links",
+      "req_ids": [
+        "REQ-06"
+      ],
+      "derivation": "Builds a Standard digest and asserts between one and three summary sentences and at least one source link."
+    },
+    {
+      "test_id": "tests/test_daily_digest.py::test_exact_24_hour_boundary_inclusive",
+      "req_ids": [
+        "REQ-03",
+        "EDGE-01"
+      ],
+      "derivation": "Creates an article exactly 24 hours before now and verifies filter_recent_articles includes it, confirming the inclusive cutoff."
+    },
+    {
+      "test_id": "tests/test_daily_digest.py::test_exclusion_of_stale_and_future_articles",
+      "req_ids": [
+        "REQ-03",
+        "EDGE-02"
+      ],
+      "derivation": "Creates stale, future, and recent articles and verifies only the recent article passes the filter."
+    },
+    {
+      "test_id": "tests/test_daily_digest.py::test_deduplication_and_grouping",
+      "req_ids": [
+        "REQ-04",
+        "EDGE-03",
+        "EDGE-04"
+      ],
+      "derivation": "Provides articles with duplicate URLs and matching headlines after normalization; verifies one story with distinct links and no duplicate URL story."
+    },
+    {
+      "test_id": "tests/test_daily_digest.py::test_ranking_by_publisher_count_and_tie_breaking",
+      "req_ids": [
+        "REQ-05"
+      ],
+      "derivation": "Constructs stories with varying publisher counts and timestamps; verifies rank_stories orders by publisher count desc, then newest time desc, then normalized headline asc."
+    },
+    {
+      "test_id": "tests/test_daily_digest.py::test_unavailable_feed_warning_and_surviving_results",
+      "req_ids": [
+        "REQ-02",
+        "EDGE-05"
+      ],
+      "derivation": "Uses a feed loader that fails for one BBC Science URL; verifies a warning is recorded and stories from the remaining Guardian feed are still returned."
+    },
+    {
+      "test_id": "tests/test_daily_digest.py::test_invalid_input_readable_error",
+      "req_ids": [
+        "REQ-07",
+        "EDGE-07"
+      ],
+      "derivation": "Passes empty categories, invalid category, story_limit=0, and invalid detail; each raises ValueError with a clear message."
+    },
+    {
+      "test_id": "tests/test_daily_digest.py::test_empty_digest_with_explanation",
+      "req_ids": [
+        "REQ-07",
+        "EDGE-06"
+      ],
+      "derivation": "Uses an empty RSS feed loader; verifies build_digest returns no stories and a non-null explanation containing 'No eligible stories'."
+    },
+    {
+      "test_id": "tests/test_daily_digest.py::test_streamlit_apptest_fixture_mode_displays_headline",
+      "req_ids": [
+        "REQ-08"
+      ],
+      "derivation": "Uses Streamlit AppTest to open root app.py, click Generate Digest in default fixture mode, and asserts a known fixture headline appears in subheaders without exceptions."
+    }
+  ]
+}

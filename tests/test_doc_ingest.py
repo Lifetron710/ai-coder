@@ -68,12 +68,13 @@ def test_docx_paragraph_and_table():
     table = document.add_table(rows=1, cols=2)
     table.cell(0, 0).text = "Category"
     table.cell(0, 1).text = "Science"
+    document.add_paragraph("Then rank the results.")
     buffer = BytesIO()
     document.save(buffer)
 
     text, manifest = ingest_files([("brief.docx", buffer.getvalue())])
-    assert text == "===== FILE: brief.docx =====\nDocument requirement\nCategory | Science\n"
-    assert manifest[0]["chars"] == len("Document requirement\nCategory | Science")
+    assert text == "===== FILE: brief.docx =====\nDocument requirement\nCategory | Science\nThen rank the results.\n"
+    assert manifest[0]["chars"] == len("Document requirement\nCategory | Science\nThen rank the results.")
     assert manifest[0]["error"] is None
 
 

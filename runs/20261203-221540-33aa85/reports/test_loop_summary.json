@@ -1,0 +1,20 @@
+{
+  "history": [
+    {
+      "attempt": 0,
+      "collected": 13,
+      "passed": 11,
+      "failed": 2,
+      "errors": 0,
+      "pass_rate": 0.8461538461538461,
+      "valid_suite": true,
+      "triage_counts": {},
+      "snapshot_label": "attempt_0"
+    }
+  ],
+  "best_attempt": 0,
+  "met_threshold": true,
+  "threshold": 0.8,
+  "max_retries": 3,
+  "triage_totals": {}
+}

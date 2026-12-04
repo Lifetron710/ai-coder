@@ -1,4 +1,4 @@
-# Author: <STUDENT_3_NAME> | Student ID: <STUDENT_3_ID>
+# Author: Nanfang Yang | Student ID: 14544976
 # Project: SWE 119 AI Coder (swe119-ai-coder)
 # File: tests/test_coordinator.py — Exercise the complete generation and repair pipeline.
 """Coordinator integration tests use real MCP, local subprocesses and scripted replies."""
@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from ai_coder.coordinator import Coordinator, _integration_fixes
 from ai_coder.llm_client import TransportError
 from ai_coder.run_store import RunStore
@@ -16,10 +18,14 @@ from tests.test_plan_schema import make_valid_plan
 from tests.test_worker_pool import _make_settings, _task_id_from_prompt, _valid_files_for_task
 
 
-def test_coordinator_generates_and_repairs_example(tmp_path: Path) -> None:
+@pytest.mark.parametrize("release_script", [False, True])
+def test_coordinator_generates_and_repairs_example(tmp_path: Path, release_script: bool) -> None:
     """Drive all agents, including one integration repair, with no provider connection."""
     settings = _make_settings(tmp_path)
     plan = make_valid_plan()
+    release_path = "scripts/run_all_tests.py"
+    if release_script:
+        plan["tasks"][-1]["files"].append(release_path)
     source = (
         "import pytest\nfrom daily_digest.core import build_digest\n\n"
         "@pytest.mark.parametrize('limit', range(1, 13))\n"
@@ -37,10 +43,16 @@ def test_coordinator_generates_and_repairs_example(tmp_path: Path) -> None:
             for item in files["files"]:
                 if item["path"] == "example.py":
                     item["content"] = "raise ValueError('broken example')"
+            if release_script and tid == plan["tasks"][-1]["id"]:
+                files["files"].append({"path": release_path, "content": "raise ValueError('broken release')"})
             return json.dumps(files)
         if "WORK_ITEM_ID:" in prompt:
-            assert "broken example" in prompt
-            return json.dumps({"files": [{"path": "example.py", "content": "print('Example OK')"}],
+            if "release failed:" in prompt:
+                path, content = release_path, "print('Release OK')"
+            else:
+                assert "broken example" in prompt
+                path, content = "example.py", "print('Example OK')"
+            return json.dumps({"files": [{"path": path, "content": content}],
                                "disputes": [], "notes": "Fixed the example."})
         if "orchestrator_agent" in system and "Lead Software Engineer" in system:
             return json.dumps(plan)
@@ -49,13 +61,18 @@ def test_coordinator_generates_and_repairs_example(tmp_path: Path) -> None:
                                           "req_ids": ["REQ-02"], "derivation": "first limit articles"}]})
 
     events = []
-    result = Coordinator(settings, progress=events.append, transport=FakeTransport(reply)).generate_sync(
-        "Build Daily Digest and limit articles to the requested count.", [])
+    brief = "\n".join(req["source_quote"] for req in plan["requirements"])
+    if release_script:
+        brief += f"\nRun python {release_path}."
+    result = Coordinator(settings, progress=events.append, transport=FakeTransport(reply)).generate_sync(brief, [])
     assert result.state == "succeeded", result.message
     store = RunStore.open(settings.runs_dir, result.run_id)
+    if release_script:
+        report = store.read_json("execution_output.json")
+        assert report["release_check"]["stdout"].strip() == "Release OK"
     assert store.read_json("reports/integration_check.json")["ok"]
     assert result.best_attempt == 0 and result.pass_rate == 1.0
-    assert result.usage["offline"]["numApiCalls"] == 7
+    assert result.usage["offline"]["numApiCalls"] == 7 + int(release_script)
     assert store.read_json("execution_output.json")["exit_code"] == 0
     assert store.read_json("status.json")["state"] == "succeeded"
     assert {event.stage for event in events} >= {"orchestrator", "coding", "integration", "test_loop", "finalize"}
@@ -169,7 +186,7 @@ def test_planner_rejects_omitting_the_requested_project_test_script(tmp_path: Pa
         return json.dumps(plan)
 
     result = Coordinator(_make_settings(tmp_path), transport=FakeTransport(reply)).generate_sync(
-        "Build Daily Digest. Run all tests with `python scripts/run_all_tests.py`.", [],
+        "Build Daily Digest. Run all tests with `python scripts/run_all_tests.py`.\n" + "\n".join(req["source_quote"] for req in plan["requirements"]), [],
     )
     assert (result.state, result.failed_stage) == ("failed", "orchestrator")
     assert "scripts/run_all_tests.py" in result.message
@@ -233,10 +250,129 @@ def test_generated_project_runs_with_declared_sdks(tmp_path: Path) -> None:
                                           "req_ids": ["REQ-03"], "derivation": "render the supplied headline"}]})
 
     result = Coordinator(settings, transport=FakeTransport(reply)).generate_sync(
-        "Build a fixture-backed Daily Digest preview using Streamlit and MCP.", [])
+        "Build a fixture-backed Daily Digest preview using Streamlit and MCP.\n" + "\n".join(req["source_quote"] for req in plan["requirements"]), [])
     assert result.state == "succeeded", result.message
     store = RunStore.open(settings.runs_dir, result.run_id)
     assert set(store.read_text("project/requirements.txt").splitlines()) == {"mcp", "streamlit", "pytest"}
     report = store.read_json("execution_output.json")
     assert report["example"]["stdout"].strip() == "Example story"
     assert report["summary"]["passed"] == 12
+
+
+def test_integration_repair_routes_independent_process_errors(tmp_path: Path) -> None:
+    plan = make_valid_plan()
+    ok = {"exit_code": 0}
+    report = {
+        "missing_files": [], "compile": ok, "import": ok,
+        "example": {
+            "exit_code": 1, "stdout": "",
+            "stderr": (
+                f'Traceback (most recent call last):\n  File "{tmp_path / "daily_digest/core.py"}", line 1\n'
+                "ValueError: missing article\n"
+                f'Traceback (most recent call last):\n  File "{tmp_path / "example.py"}", line 1\n'
+                "TypeError: wrong value type\n"
+            ),
+        },
+    }
+    items = _integration_fixes(plan, report, tmp_path)
+    assert {item["id"] for item in items} == {"integration-T2", "integration-T4"}
+
+
+def test_planner_rejects_invented_requirement_quotes(tmp_path: Path) -> None:
+    plan = make_valid_plan()
+    brief = "\n".join(req["source_quote"] for req in plan["requirements"])
+    plan["requirements"][0]["source_quote"] = "A sentence absent from the brief."
+    result = Coordinator(
+        _make_settings(tmp_path), transport=FakeTransport(lambda *_: json.dumps(plan)),
+    ).generate_sync(brief, [])
+    assert result.failed_stage == "orchestrator"
+    assert "REQ-01 source_quote must be copied from the brief" in result.message
+
+
+def test_release_failure_targets_generated_test_template(tmp_path: Path) -> None:
+    plan = make_valid_plan()
+    template = "daily_digest/core.py"
+    (tmp_path / template).parent.mkdir()
+    (tmp_path / template).write_text(
+        'TEST_TEMPLATE = """\ndef test_fixture_pipeline():\n    assert pipeline()\n"""\n',
+        encoding="utf-8",
+    )
+    report = {
+        "missing_files": [],
+        "release": {
+            "exit_code": 1, "stderr": "",
+            "stdout": "FAILED test_digest.py::test_fixture_pipeline - RuntimeError: nested event loop",
+        },
+    }
+
+    item, = _integration_fixes(plan, report, tmp_path)
+    assert template in item["files"]
+
+
+def test_final_release_repair_restores_working_example(tmp_path: Path) -> None:
+    import asyncio
+
+    from ai_coder.coordinator import _final_execution
+
+    settings = _make_settings(tmp_path)
+    store = RunStore.create(settings.runs_dir, "Release check", [])
+    release_path = "scripts/run_all_tests.py"
+    plan = make_valid_plan()
+    plan["tasks"][-1]["files"].append(release_path)
+    store.write_json("build_plan.json", plan)
+    store.write_text("project/example.py", "print('ready')\n")
+    store.write_text("project/" + release_path, "raise SystemExit(3)\n")
+    store.write_text(
+        "project/tests/test_release.py",
+        "import pytest\n@pytest.mark.parametrize('i', range(10))\n"
+        "def test_case(i):\n    assert i < 10\n",
+    )
+
+    class Pool:
+        async def run_fixes(self, plan, items, stage):
+            store.write_text("project/example.py", "raise SystemExit(7)\n")
+            store.write_text("project/" + release_path, "print('release ready')\n")
+            return [{"changed_files": ["example.py", release_path]}]
+
+    result = asyncio.run(_final_execution(plan, store, Pool(), settings))
+    assert result.example.exit_code == 0
+    assert result.release_check.exit_code == 3
+    assert store.read_text("project/example.py") == "print('ready')\n"
+    assert store.read_json("reports/rejected_release_fix_1.json")["example"]["exit_code"] == 7
+
+
+def test_release_routes_template_and_application_trace(tmp_path: Path) -> None:
+    plan = make_valid_plan()
+    template = "daily_digest/formatter.py"
+    (tmp_path / template).parent.mkdir()
+    (tmp_path / template).write_text(
+        'TEMPLATE = """\ndef test_digest():\n    pass\n"""\n', encoding="utf-8",
+    )
+    report = {"missing_files": [], "release": {"exit_code": 1, "stderr": "", "stdout": (
+        "daily_digest/core.py:12: in summarize\n"
+        "FAILED test_digest.py::test_digest - RuntimeError: missing data\n"
+    )}}
+    items = _integration_fixes(plan, report, tmp_path)
+    assert {"daily_digest/core.py", template} <= {path for item in items for path in item["files"]}
+
+
+def test_planner_reports_quote_and_ownership_errors_together(tmp_path: Path) -> None:
+    plan = make_valid_plan()
+    brief = "\n".join(req["source_quote"] for req in plan["requirements"])
+    plan["requirements"][0]["source_quote"] = "Invented excerpt"
+    plan["tasks"][0]["files"].append("tests/test_misplaced.py")
+    prompts = []
+
+    def reply(_, prompt):
+        prompts.append(prompt)
+        return json.dumps(plan)
+
+    result = Coordinator(
+        _make_settings(tmp_path), transport=FakeTransport(reply),
+    ).generate_sync(brief + "\nRun python scripts/run_all_tests.py.", [])
+    assert result.failed_stage == "orchestrator"
+    assert len(prompts) == 3
+    errors = prompts[1].split("Errors:", 1)[-1]
+    assert "cannot own test file" in errors
+    assert "REQ-01 source_quote must be copied" in errors
+    assert "Assign scripts/run_all_tests.py" in errors

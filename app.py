@@ -306,8 +306,10 @@ def show_execution(view: dict, run_dir: Path, settings: Settings, runner, runner
         return
 
     exit_code = execution.get("exit_code")
-    if exit_code == 0:
-        st.success("Example and tests exited successfully.")
+    if execution.get("meets_threshold"):
+        st.success("Release threshold met.")
+    elif exit_code == 0:
+        st.warning("Example and tests ran, but the release threshold was missed.")
     elif exit_code is not None:
         st.warning(f"Execution exited with code {exit_code}. See the example and pytest output.")
     with result_section("Test summary"):
@@ -320,7 +322,9 @@ def show_execution(view: dict, run_dir: Path, settings: Settings, runner, runner
         columns[4].metric("Pass rate", f"{rate:.0%}" if rate is not None else "—")
         if "meets_threshold" in execution:
             st.caption("Release threshold met." if execution["meets_threshold"] else "Release threshold missed.")
-    for label, field in (("Example", "example"), ("Pytest", "tests")):
+    for label, field in (("Example", "example"), ("Pytest", "tests"), ("Release check", "release_check")):
+        if execution.get(field) is None:
+            continue
         with result_section(f"{label} output"):
             command = execution.get(field, {})
             st.markdown(f'**{label}** · Exit code {command.get("exit_code", "—")}')
@@ -382,8 +386,6 @@ def show_results(view: dict, run_dir: Path, settings: Settings, runner, runner_e
         st.error(f'Generation stopped at stage: {status.get("failed_stage", status.get("stage", "Unknown"))}.')
     else:
         st.info(status.get("message") or "Run status is unavailable.")
-    if "exit_code" in view["execution"]:
-        st.caption(f'Final execution exit code: {view["execution"]["exit_code"]} · see Run example and tests.')
     if view.get("errors"):
         st.warning("Some files could not be read: " + ", ".join(view["errors"]))
 
@@ -490,7 +492,9 @@ def main() -> None:
             update_progress_status(status, outcome)
         else:
             st.caption("Awaiting generation")
-    run_id = st.session_state.get("current_run_id") or selected_run
+    run_id = st.session_state.get("current_run_id")
+    if not st.session_state.get("generation_outcome"):
+        run_id = run_id or selected_run
     if run_id:
         try:
             run_dir = safe_join(settings.runs_dir, run_id)

@@ -1,4 +1,4 @@
-# Author: <STUDENT_1_NAME> | Student ID: <STUDENT_1_ID>
+# Author: Nanfang Yang | Student ID: 14544976
 # Project: SWE 119 AI Coder (swe119-ai-coder)
 # File: ai_coder/mcp_client.py — Exchange run artifacts through a private MCP subprocess.
 """Async client for an agent's role-bound MCP artifact handoff."""

@@ -1,4 +1,4 @@
-# Author: <STUDENT_3_NAME> | Student ID: <STUDENT_3_ID>
+# Author: Helin Yin | Student ID: 96091720
 # Project: SWE 119 AI Coder (swe119-ai-coder)
 # File: ai_coder/code_inspect.py — Inspect source contracts and generated pytest suites.
 """Read generated Python with the AST, without importing or running the project."""
@@ -115,8 +115,26 @@ def _constant_check(expr: ast.expr) -> bool:
                for node in ast.walk(expr))
 
 
+def local_test_modules(paths: Collection[str]) -> set[str]:
+    modules = set()
+    for path in paths:
+        file = Path(path)
+        if file.suffix != ".py" or file.parts[:1] != ("tests",):
+            continue
+        names = file.with_suffix("").parts
+        if names[-1] == "__init__":
+            names = names[:-1]
+        modules.add(".".join(names))
+        if len(names) == 2:
+            modules.add(names[-1])
+    if modules:
+        modules.add("tests")
+    return modules
+
+
 def audit_test_source(file: str, source: str, packages: set[str], *,
-                      dependencies: Collection[str] = ()) -> list[dict]:
+                      dependencies: Collection[str] = (),
+                      local_modules: Collection[str] = ()) -> list[dict]:
     """Audit one in-memory module so an edit can be screened before its MCP write."""
     allowed_imports = sys.stdlib_module_names | {"pytest"} | packages
     allowed_imports |= {name for name in GENERATED_RUNTIME_DEPENDENCIES if name in dependencies}
@@ -164,7 +182,7 @@ def audit_test_source(file: str, source: str, packages: set[str], *,
                 sources = [f"urllib.{alias.name}" for alias in node.names]
             for source_module in sources:
                 root = source_module.split(".")[0]
-                if root not in allowed_imports:
+                if root not in allowed_imports and source_module not in local_modules:
                     report(test, f"Unexpected third-party import: {root}")
                 if _network_module(source_module):
                     report(test, f"Network module: {root}")
@@ -202,14 +220,14 @@ def audit_tests(project_dir: Path, *, dependencies: Collection[str] = ()) -> lis
     packages = {path.parent.name for path in root.glob("*/__init__.py") if path.parent.name != "tests"}
     tests = safe_join(root, "tests")
     problems = []
-    for path in sorted(tests.rglob("*.py")):
-        if not (path.name.startswith("test_") or path.name.endswith("_test.py") or path.name == "conftest.py"):
-            continue
-        rel = path.relative_to(root).as_posix()
+    files = sorted(path.relative_to(root).as_posix() for path in tests.rglob("*.py"))
+    local_modules = local_test_modules(files)
+    for rel in files:
         try:
             source = safe_join(root, rel).read_text(encoding="utf-8-sig")
         except (OSError, ValueError) as exc:
             problems.append({"file": rel, "test": "", "problem": str(exc)})
             continue
-        problems.extend(audit_test_source(rel, source, packages, dependencies=dependencies))
+        problems.extend(audit_test_source(rel, source, packages, dependencies=dependencies,
+                                          local_modules=local_modules))
     return problems

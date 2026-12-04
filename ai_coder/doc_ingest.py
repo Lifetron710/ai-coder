@@ -7,6 +7,7 @@ import io
 from pathlib import Path
 
 from docx import Document
+from docx.text.paragraph import Paragraph
 from pypdf import PdfReader
 
 UPLOAD_TYPES = ("md", "txt", "pdf", "docx")
@@ -27,13 +28,17 @@ def _extract_text(file_type: str, data: bytes) -> str:
         return "\n".join(page.extract_text() or "" for page in reader.pages)
 
     document = Document(io.BytesIO(data))
-    paragraphs = [paragraph.text for paragraph in document.paragraphs if paragraph.text.strip()]
-    for table in document.tables:
-        for row in table.rows:
-            cells = [cell.text.strip() for cell in row.cells]
-            if any(cells):
-                paragraphs.append(" | ".join(cells))
-    return "\n".join(paragraphs)
+    blocks = []
+    for item in document.iter_inner_content():
+        if isinstance(item, Paragraph):
+            if item.text.strip():
+                blocks.append(item.text)
+        else:
+            for row in item.rows:
+                cells = [cell.text.strip() for cell in row.cells]
+                if any(cells):
+                    blocks.append(" | ".join(cells))
+    return "\n".join(blocks)
 
 
 def ingest_files(files: list[tuple[str, bytes]]) -> tuple[str, list[dict]]:

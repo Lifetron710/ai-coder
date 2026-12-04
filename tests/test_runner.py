@@ -188,9 +188,10 @@ def test_collection_error_and_missing_xml(sample_project: Path, monkeypatch: pyt
         return runner.CommandResult(cmd, 1, "2 failed, 5 passed, 1 skipped, 1 error in 0.02s\n", "", 0.1, False)
 
     monkeypatch.setattr(runner, "run_command", missing_report)
-    _, fallback = run_tests(sample_project, junit, 20)
+    command, fallback = run_tests(sample_project, junit, 20)
     assert (fallback.collected, fallback.passed, fallback.failed, fallback.errors, fallback.skipped) == (9, 5, 2, 1, 1)
     assert fallback.pass_rate == 5 / 9
+    assert not runner.valid_suite(command, fallback, 8, [])
 
 
 def test_integration_checks_planned_files(sample_project: Path) -> None:
@@ -241,7 +242,7 @@ def test_cli_no_save_and_missing_run(
     assert "missing-run" in error and run_dir.name in error
 
 
-def test_replay_enforces_minimum_test_count(sample_project: Path) -> None:
+def test_replay_enforces_minimum_test_count(sample_project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A passing but undersized suite exits successfully and misses the release threshold."""
     run_dir = sample_project.parent
     settings = Settings("offline", (), run_dir.parent, run_dir.parent)
@@ -251,6 +252,9 @@ def test_replay_enforces_minimum_test_count(sample_project: Path) -> None:
     )
     replay = run_project(run_dir, settings)
     assert replay.exit_code == 0 and replay.summary.pass_rate == 1.0
+    monkeypatch.setattr(replay_cli, "load_settings", lambda require_keys: settings)
+    monkeypatch.setattr(sys, "argv", ["run_project.py", run_dir.name, "--no-save"])
+    assert replay_cli.main() == 1
     assert not json.loads((run_dir / "execution_output.json").read_text(encoding="utf-8"))["meets_threshold"]
     assert "threshold met: no" in (run_dir / "execution_output.txt").read_text(encoding="utf-8")
 
@@ -258,13 +262,17 @@ def test_replay_enforces_minimum_test_count(sample_project: Path) -> None:
 def test_triage_gets_both_failure_and_teardown_evidence(sample_project: Path) -> None:
     """Pytest can emit two JUnit entries for the same failing test."""
     (sample_project / "tests/test_limit.py").write_text(
-        "import pytest\n@pytest.fixture\ndef value():\n    yield 3\n"
+        "import pytest\n"
+        "@pytest.mark.parametrize('value', range(8))\n"
+        "def test_in_range(value):\n    assert value < 8\n"
+        "@pytest.fixture\ndef value():\n    yield 3\n"
         "    raise ValueError('teardown broke')\n"
         "def test_value(value):\n    assert value == 99\n",
         encoding="utf-8",
     )
-    _, summary = run_tests(sample_project, sample_project.parent / "reports/junit.xml", 20)
-    assert (summary.collected, summary.failed, summary.errors) == (2, 1, 1)
+    command, summary = run_tests(sample_project, sample_project.parent / "reports/junit.xml", 20)
+    assert (summary.collected, summary.passed, summary.failed, summary.errors) == (9, 8, 0, 1)
+    assert not runner.valid_suite(command, summary, 10, [])
     evidence, = summary.failures
     assert evidence["test_id"] == "tests/test_limit.py::test_value"
     assert evidence["kind"] == "error"

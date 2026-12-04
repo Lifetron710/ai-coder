@@ -51,7 +51,7 @@ Label it clearly in the output: "FAKE MODEL — for pipeline verification only, 
 ## README.md (root) must cover
 - Overview and architecture diagram (ASCII): GUI → Coordinator → MCP server (per-agent stdio sessions) → orchestrator_agent → 2–3 coding_agent workers → testing_agent ⇄ coding_agent loop → runner.
 - Agent roles table (reads/writes via MCP, permissions, model). MCP tools table. Test-fix loop explanation (≥10 tests, 80%, 3 retries, best-so-far, APP_BUG vs TEST_BUG triage).
-- Installation (venv, `pip install -r requirements.txt`, Python 3.11). Credentials: copy `.env.example` → `.env`, set your personal `DEEPSEEK_API_KEY`, optionally set `DEEPSEEK_API_KEY_BACKUP`, and confirm `DEEPSEEK_MODEL`. Explain primary-first key selection and the optional live check; `python scripts/check_setup.py --ping`.
+- Installation (venv, `pip install -r requirements.txt`, Python 3.11). Credentials: copy `.env.example` → `.env`, set your personal `DEEPSEEK_API_KEY`, optionally set `DEEPSEEK_API_KEY_BACKUP`. Explain primary-first key selection and the optional live check; `python scripts/check_setup.py --ping`.
 - Startup: `streamlit run app.py`.
 - Replay from a clean checkout: `python scripts/run_project.py <demo-run-id>` (no keys needed).
 - Usage tracking: what is counted and how partial is handled.

@@ -1,0 +1,192 @@
+Example (exit 0)
+1. New battery breakthrough promises longer lasting phones
+   Published: 2024-12-02T10:15:00+00:00
+   Summary: Researchers have developed a new battery material that could significantly extend the life of consumer electronics
+   Sources:
+     - https://www.bbc.co.uk/news/science-environment-12345678
+     - https://www.theguardian.com/science/2024/dec/02/new-battery-breakthrough
+     - https://www.bbc.co.uk/news/technology-45678901
+     - https://www.theguardian.com/technology/2024/dec/02/new-battery-breakthrough
+
+2. Astronomers discover a new exoplanet in the habitable zone
+   Published: 2024-12-02T08:45:00+00:00
+   Summary: A team of astronomers has identified a new exoplanet that may have conditions suitable for liquid water
+   Sources:
+     - https://www.bbc.co.uk/news/science-environment-23456789
+     - https://www.theguardian.com/science/2024/dec/02/new-exoplanet-habitable-zone
+
+3. Major social media platform announces new privacy controls
+   Published: 2024-12-02T07:30:00+00:00
+   Summary: The company says the new settings will give users more control over their personal data
+   Sources:
+     - https://www.bbc.co.uk/news/technology-56789012
+     - https://www.theguardian.com/technology/2024/dec/02/social-media-privacy-controls
+Tests (exit 1)
+.......FF....                                                            [100%]
+=================================== FAILURES ===================================
+_______________________ test_deduplication_and_grouping ________________________
+
+    def test_deduplication_and_grouping():
+        """REQ-04 / EDGE-03 / EDGE-04: Duplicate URLs removed; matching headlines grouped."""
+        articles = [
+            _make_article(
+                "New Battery Breakthrough!",
+                "https://example.com/story1",
+                "2024-12-02T10:00:00+00:00",
+                publisher="BBC News",
+            ),
+            _make_article(
+                "new battery breakthrough",
+                "https://example.com/story2",
+                "2024-12-02T10:15:00+00:00",
+                publisher="The Guardian",
+            ),
+            _make_article(
+                "Duplicate URL",
+                "https://example.com/story1",
+                "2024-12-02T09:00:00+00:00",
+                publisher="BBC News",
+            ),
+        ]
+    
+        stories = deduplicate_and_group(articles)
+>       assert len(stories) == 2
+E       AssertionError: assert 1 == 2
+E        +  where 1 = len([DigestStory(headline='New Battery Breakthrough!', normalized_headline='new battery breakthrough', publisher_count=2, ...2-02T10:15:00+00:00', source_links=['https://example.com/story1', 'https://example.com/story2'], summary_sentences=[])])
+
+tests/test_daily_digest.py:253: AssertionError
+_______________ test_ranking_by_publisher_count_and_tie_breaking _______________
+
+    def test_ranking_by_publisher_count_and_tie_breaking():
+        """REQ-05: Ranking orders by publisher count, then newest time, then normalized headline."""
+        stories = [
+            DigestStory(
+                headline="Alpha",
+                normalized_headline="alpha",
+                publisher_count=1,
+                newest_published_utc="2024-12-02T10:00:00+00:00",
+                source_links=["https://example.com/alpha"],
+            ),
+            DigestStory(
+                headline="Beta",
+                normalized_headline="beta",
+                publisher_count=2,
+                newest_published_utc="2024-12-02T09:00:00+00:00",
+                source_links=["https://example.com/beta"],
+            ),
+            DigestStory(
+                headline="Gamma",
+                normalized_headline="gamma",
+                publisher_count=2,
+                newest_published_utc="2024-12-02T11:00:00+00:00",
+                source_links=["https://example.com/gamma"],
+            ),
+            DigestStory(
+                headline="Delta",
+                normalized_headline="delta",
+                publisher_count=1,
+                newest_published_utc="2024-12-02T12:00:00+00:00",
+                source_links=["https://example.com/delta"],
+            ),
+        ]
+    
+        ranked = rank_stories(stories)
+        # Expected order:
+        # 1. Gamma (publisher_count=2, newest 11:00)
+        # 2. Beta  (publisher_count=2, newest 09:00)
+        # 3. Delta (publisher_count=1, newest 12:00)
+        # 4. Alpha (publisher_count=1, newest 10:00)
+>       assert [s.headline for s in ranked] == ["Gamma", "Beta", "Delta", "Alpha"]
+E       AssertionError: assert ['Delta', 'Al...amma', 'Beta'] == ['Gamma', 'Be...lta', 'Alpha']
+E         
+E         At index 0 diff: 'Delta' != 'Gamma'
+E         Use -v to get more diff
+
+tests/test_daily_digest.py:314: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_daily_digest.py::test_deduplication_and_grouping - Assertio...
+FAILED tests/test_daily_digest.py::test_ranking_by_publisher_count_and_tie_breaking
+2 failed, 11 passed in 0.21s
+Collected: 13, passed: 11, failed: 2, errors: 0, skipped: 0
+Pass rate: 84.6% (threshold 80%, threshold met: yes)
+failure tests/test_daily_digest.py::test_deduplication_and_grouping: AssertionError: assert 1 == 2
+ +  where 1 = len([DigestStory(headline='New Battery Breakthrough!', normalized_headline='new battery breakthrough', publisher_count=2, ...2-02T10:15:00+00:00', source_links=['https://example.com/story1', 'https://example.com/story2'], summary_sentences=[])])
+def test_deduplication_and_grouping():
+        """REQ-04 / EDGE-03 / EDGE-04: Duplicate URLs removed; matching headlines grouped."""
+        articles = [
+            _make_article(
+                "New Battery Breakthrough!",
+                "https://example.com/story1",
+                "2024-12-02T10:00:00+00:00",
+                publisher="BBC News",
+            ),
+            _make_article(
+                "new battery breakthrough",
+                "https://example.com/story2",
+                "2024-12-02T10:15:00+00:00",
+                publisher="The Guardian",
+            ),
+            _make_article(
+                "Duplicate URL",
+                "https://example.com/story1",
+                "2024-12-02T09:00:00+00:00",
+                publisher="BBC News",
+            ),
+        ]
+    
+        stories = deduplicate_and_group(articles)
+>       assert len(stories) == 2
+E       AssertionError: assert 1 == 2
+E        +  where 1 = len([DigestStory(headline='New Battery Breakthrough!', normalized_headline='new battery breakthrough', publisher_count=2, ...2-02T10:15:00+00:00', source_links=['https://example.com/story1', 'https://example.com/story2'], summary_sentences=[])])
+
+tests/test_daily_digest.py:253: AssertionError
+failure tests/test_daily_digest.py::test_ranking_by_publisher_count_and_tie_breaking: AssertionError: assert ['Delta', 'Al...amma', 'Beta'] == ['Gamma', 'Be...lta', 'Alpha']
+  
+  At index 0 diff: 'Delta' != 'Gamma'
+  Use -v to get more diff
+def test_ranking_by_publisher_count_and_tie_breaking():
+        """REQ-05: Ranking orders by publisher count, then newest time, then normalized headline."""
+        stories = [
+            DigestStory(
+                headline="Alpha",
+                normalized_headline="alpha",
+                publisher_count=1,
+                newest_published_utc="2024-12-02T10:00:00+00:00",
+                source_links=["https://example.com/alpha"],
+            ),
+            DigestStory(
+                headline="Beta",
+                normalized_headline="beta",
+                publisher_count=2,
+                newest_published_utc="2024-12-02T09:00:00+00:00",
+                source_links=["https://example.com/beta"],
+            ),
+            DigestStory(
+                headline="Gamma",
+                normalized_headline="gamma",
+                publisher_count=2,
+                newest_published_utc="2024-12-02T11:00:00+00:00",
+                source_links=["https://example.com/gamma"],
+            ),
+            DigestStory(
+                headline="Delta",
+                normalized_headline="delta",
+                publisher_count=1,
+                newest_published_utc="2024-12-02T12:00:00+00:00",
+                source_links=["https://example.com/delta"],
+            ),
+        ]
+    
+        ranked = rank_stories(stories)
+        # Expected order:
+        # 1. Gamma (publisher_count=2, newest 11:00)
+        # 2. Beta  (publisher_count=2, newest 09:00)
+        # 3. Delta (publisher_count=1, newest 12:00)
+        # 4. Alpha (publisher_count=1, newest 10:00)
+>       assert [s.headline for s in ranked] == ["Gamma", "Beta", "Delta", "Alpha"]
+E       AssertionError: assert ['Delta', 'Al...amma', 'Beta'] == ['Gamma', 'Be...lta', 'Alpha']
+E         
+E         At index 0 diff: 'Delta' != 'Gamma'
+E         Use -v to get more diff
+
+tests/test_daily_digest.py:314: AssertionError

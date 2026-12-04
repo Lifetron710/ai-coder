@@ -1,0 +1,88 @@
+{
+  "worker_count": 2,
+  "completed_tasks": [
+    "T1",
+    "T2",
+    "T3",
+    "T4",
+    "T5",
+    "T6"
+  ],
+  "tasks": {
+    "T1": {
+      "worker": "coding_agent_2",
+      "status": "done",
+      "started_at": "2026-12-04T06:16:34.495000+00:00",
+      "finished_at": "2026-12-04T06:16:51.557169+00:00",
+      "duration_s": 17.062,
+      "files": [
+        "daily_digest/models.py",
+        "daily_digest/feeds.py"
+      ]
+    },
+    "T2": {
+      "worker": "coding_agent_2",
+      "status": "done",
+      "started_at": "2026-12-04T06:16:51.557777+00:00",
+      "finished_at": "2026-12-04T06:17:18.492764+00:00",
+      "duration_s": 26.935,
+      "files": [
+        "daily_digest/parser.py",
+        "daily_digest/fetcher.py"
+      ]
+    },
+    "T3": {
+      "worker": "coding_agent_1",
+      "status": "done",
+      "started_at": "2026-12-04T06:16:51.560373+00:00",
+      "finished_at": "2026-12-04T06:17:18.766784+00:00",
+      "duration_s": 27.207,
+      "files": [
+        "daily_digest/filtering.py",
+        "daily_digest/dedupe.py",
+        "daily_digest/ranking.py"
+      ]
+    },
+    "T4": {
+      "worker": "coding_agent_1",
+      "status": "done",
+      "started_at": "2026-12-04T06:17:18.767258+00:00",
+      "finished_at": "2026-12-04T06:17:53.540040+00:00",
+      "duration_s": 34.773,
+      "files": [
+        "daily_digest/summarize.py",
+        "daily_digest/digest.py"
+      ]
+    },
+    "T5": {
+      "worker": "coding_agent_1",
+      "status": "done",
+      "started_at": "2026-12-04T06:17:53.540728+00:00",
+      "finished_at": "2026-12-04T06:18:32.045127+00:00",
+      "duration_s": 38.505,
+      "files": [
+        "daily_digest/fixtures.py",
+        "daily_digest/__main__.py",
+        "daily_digest/__init__.py"
+      ]
+    },
+    "T6": {
+      "worker": "coding_agent_1",
+      "status": "done",
+      "started_at": "2026-12-04T06:18:32.045627+00:00",
+      "finished_at": "2026-12-04T06:19:15.923787+00:00",
+      "duration_s": 43.879,
+      "files": [
+        "app.py",
+        "example.py",
+        "README.md",
+        "requirements.txt",
+        "daily_digest/fixtures/bbc_science.xml",
+        "daily_digest/fixtures/bbc_technology.xml",
+        "daily_digest/fixtures/guardian_science.xml",
+        "daily_digest/fixtures/guardian_technology.xml",
+        "daily_digest/fixtures/fixture_metadata.json"
+      ]
+    }
+  }
+}

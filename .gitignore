@@ -1,4 +1,4 @@
-# Author: <STUDENT_1_NAME> | Student ID: <STUDENT_1_ID>
+# Author: Helin Yin | Student ID: 96091720
 # Project: SWE 119 AI Coder (swe119-ai-coder)
 # File: .gitignore — Keep secrets, local runs, and intermediate snapshots private.
 .env
@@ -8,8 +8,18 @@
 __pycache__/
 *.pyc
 .pytest_cache/
+.DS_Store
 
 /runs/*
 !/runs/.gitkeep
+!/runs/20261203-221540-33aa85/
+/runs/20261203-221540-33aa85/*
+!/runs/20261203-221540-33aa85/project/
+!/runs/20261203-221540-33aa85/reports/
+!/runs/20261203-221540-33aa85/*.json
+!/runs/20261203-221540-33aa85/*.md
+!/runs/20261203-221540-33aa85/execution_output.txt
+!/runs/20261203-221540-33aa85/run_log.jsonl
+!/runs/20261203-221540-33aa85/mcp_audit.jsonl
 # To include a chosen demo, add !/runs/<actual-run-id>/ on the next line.
 /runs/*/snapshots/

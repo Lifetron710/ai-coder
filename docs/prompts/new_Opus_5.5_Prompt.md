@@ -28,7 +28,7 @@ You are a senior Python engineer helping a 4-person UC Irvine SWE 119 team build
 2. **orchestrator_agent replaces requirement_agent.** It reads the brief, extracts requirement IDs (REQ-01…), assumptions, edge cases, public interface, and DYNAMICALLY breaks the work into tasks (a dependency DAG) that it delegates to a pool of **2–3 parallel `coding_agent` worker instances**. It publishes `build_plan.json` + `build_plan.md`.
 3. **coding_agent (2–3 instances)** implement their assigned tasks in parallel (respecting dependencies), later fix APP_BUG reports.
 4. **testing_agent** writes **≥10 test cases (target 12)**, then runs an **internal test-fix loop** with coding_agent: goal ≥80% of collected tests passing; **max 3 retries** (= initial run + up to 3 repair rounds). If 80% is not reached after 3 retries, the **best-so-far version** (app + tests snapshot) is restored and returned. On every failure the testing_agent must TRIAGE whether the cause is a bug in the **application code** (APP_BUG) or a bad assertion in the **test itself** (TEST_BUG), so coding_agent never chases a hallucinated test.
-5. **Model and credentials.** Every agent defaults to `deepseek-flash`. Set `DEEPSEEK_MODEL` to override it. Each teammate supplies a personal `DEEPSEEK_API_KEY` and may supply `DEEPSEEK_API_KEY_BACKUP`. Prefer the primary key whenever it is ready. Log only the labels `primary` and `backup`.
+5. **Model and credentials.** Every agent uses `deepseek-v4-pro`. Each teammate supplies a personal `DEEPSEEK_API_KEY` and may supply `DEEPSEEK_API_KEY_BACKUP`. Prefer the primary key whenever it is ready. Log only the labels `primary` and `backup`.
 
 ## Non-negotiable requirements (from both documents)
 - Multi-agent system that communicates through **MCP**; bundled MCP server (stdio) + client; "batteries-included" — runnable using only the README.
@@ -383,7 +383,6 @@ requirements.txt, .env.example, .gitignore, pytest.ini, runs/.gitkeep (say "empt
 - requirements.txt: the packages from the Tech stack (lower bounds only), with a header comment.
 - .env.example (commented):
   ```
-  DEEPSEEK_MODEL=deepseek-flash
   DEEPSEEK_API_KEY=
   DEEPSEEK_API_KEY_BACKUP=
   ```
@@ -742,7 +741,7 @@ Label it clearly in the output: "FAKE MODEL — for pipeline verification only, 
 ## README.md (root) must cover
 - Overview and architecture diagram (ASCII): GUI → Coordinator → MCP server (per-agent stdio sessions) → orchestrator_agent → 2–3 coding_agent workers → testing_agent ⇄ coding_agent loop → runner.
 - Agent roles table (reads/writes via MCP, permissions, model). MCP tools table. Test-fix loop explanation (≥10 tests, 80%, 3 retries, best-so-far, APP_BUG vs TEST_BUG triage).
-- Installation (venv, `pip install -r requirements.txt`, Python 3.11). Credentials: copy `.env.example` → `.env`, set your personal `DEEPSEEK_API_KEY`, optionally set `DEEPSEEK_API_KEY_BACKUP`, and confirm `DEEPSEEK_MODEL`. Explain primary-first key selection and the optional live check; `python scripts/check_setup.py --ping`.
+- Installation (venv, `pip install -r requirements.txt`, Python 3.11). Credentials: copy `.env.example` → `.env`, set your personal `DEEPSEEK_API_KEY`, optionally set `DEEPSEEK_API_KEY_BACKUP`. Explain primary-first key selection and the optional live check; `python scripts/check_setup.py --ping`.
 - Startup: `streamlit run app.py`.
 - Replay from a clean checkout: `python scripts/run_project.py <demo-run-id>` (no keys needed).
 - Usage tracking: what is counted and how partial is handled.
@@ -778,7 +777,7 @@ Diagnose the root cause, then output ONLY the corrected files in full (same outp
 
 ## Notes
 
-- **Model ID.** Set `DEEPSEEK_MODEL` in `.env` to override the `deepseek-flash` default.
+- **Model ID.** The app uses `deepseek-v4-pro`.
 - **Personal keys:** Each teammate configures their own DeepSeek primary key. An optional backup handles requests while the primary is unavailable. `key_usage.json` records per-key totals under `primary` and `backup`. `usage.json` keeps the course-required format.
 - **Retries:** "3 retries maximum" means one initial test run plus up to 3 repair rounds, so at most 4 test runs. If 80% isn't reached, the best version (app and tests together) is restored.
 - **Stopping fake tests from winning:**

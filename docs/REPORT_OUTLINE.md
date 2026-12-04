@@ -5,7 +5,7 @@ Write at least two pages and submit one PDF. Use the five sections in the [SWE 1
 ## 1. Introduction
 
 - State the goal of turning assigned functional requirements into an executable Python application, runnable tests, launch instructions, and a model usage report.
-- Introduce Daily Digest as the assigned software brief if confirmed by the team. Describe the reader's choices and the expected digest output.
+- Introduce [Daily Digest](specs/Daily_Digest_Spec.md) as the team brief. Describe the reader's choices, live RSS mode, and offline fixtures.
 - Explain what the GUI gives a developer to inspect, download, and rerun.
 
 ## 2. System design and workflow description

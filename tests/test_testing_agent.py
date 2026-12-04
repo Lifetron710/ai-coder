@@ -1,4 +1,4 @@
-# Author: <STUDENT_3_NAME> | Student ID: <STUDENT_3_ID>
+# Author: Helin Yin | Student ID: 96091720
 # Project: SWE 119 AI Coder (swe119-ai-coder)
 # File: tests/test_testing_agent.py — Verify the tester's MCP handoffs and repair evidence.
 """Exercise test generation and failure classification offline through real MCP."""

@@ -1,4 +1,4 @@
-# Author: <STUDENT_1_NAME> | Student ID: <STUDENT_1_ID>
+# Author: Tony Yuxiang Pan | Student ID: 11233108
 # Project: SWE 119 AI Coder (swe119-ai-coder)
 # File: tests/fakes.py — Scripted model responses for offline agent tests.
 """Deterministic transport shared by unit tests and the offline demo."""

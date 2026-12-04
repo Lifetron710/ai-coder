@@ -224,9 +224,9 @@ def test_worker_pool_failure_raises_stage_error_and_retains_completed_files(tmp_
 def test_orchestrator_plan_and_repair(tmp_path: Path) -> None:
     """OrchestratorAgent validates, repairs if needed, normalizes, and publishes both plan files."""
     settings = _make_settings(tmp_path)
-    store = RunStore.create(settings.runs_dir, "Build Daily Digest app.", [])
-
     bad_plan = make_valid_plan()
+    brief = "\n".join(req["source_quote"] for req in bad_plan["requirements"])
+    store = RunStore.create(settings.runs_dir, brief, [])
     bad_plan["dependencies"] = ["pytest", "requests"]  # triggers validation error
 
     good_plan = make_valid_plan()

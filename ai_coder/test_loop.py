@@ -1,4 +1,4 @@
-# Author: <STUDENT_3_NAME> | Student ID: <STUDENT_3_ID>
+# Author: Helin Yin | Student ID: 96091720
 # Project: SWE 119 AI Coder (swe119-ai-coder)
 # File: ai_coder/test_loop.py — Grade generated suites, route repairs and restore the best project.
 """Coordinate bounded, evidence-based repairs across the testing agent and coding workers."""
@@ -14,7 +14,7 @@ from ai_coder.agents.testing_agent import TestingAgent
 from ai_coder.code_inspect import audit_tests, extract_public_interface
 from ai_coder.config import Settings
 from ai_coder.events import ProgressCallback, ProgressEvent, StageError, emit
-from ai_coder.plan_schema import file_owner
+from ai_coder.plan_schema import PROJECT_TEST_SCRIPT, file_owner
 from ai_coder.run_store import RunStore
 from ai_coder.runner import TestSummary, count_tests, run_tests, valid_suite
 from ai_coder.worker_pool import CodingWorkerPool
@@ -165,21 +165,22 @@ class TestFixLoop:
             })
         return items
 
-    def _meets(self, record: AttemptRecord) -> bool:
+    def _meets(self, record: AttemptRecord, require_all: bool = False) -> bool:
         """Apply the configurable pass threshold only to complete, audited suites."""
-        return record.valid_suite and record.pass_rate >= self.settings.pass_threshold
+        threshold = 1.0 if require_all else self.settings.pass_threshold
+        return record.valid_suite and record.pass_rate >= threshold
 
     def _finish(self, history: list[AttemptRecord], totals: Counter[str],
-                interrupted: str | None = None) -> LoopOutcome:
+                interrupted: str | None = None, *, require_all: bool = False) -> LoopOutcome:
         """Restore and report the best measured app and suite, including after partial edits."""
         best = max(history, key=lambda r: (r.valid_suite, r.pass_rate, r.passed, r.attempt))
         if interrupted is not None or best.attempt != history[-1].attempt:
             self._event(f"Restoring snapshot {best.snapshot_label}", best.attempt, agent="coordinator")
             self.store.restore_snapshot(best.snapshot_label)
-        outcome = LoopOutcome(best.attempt, best, history, self._meets(best))
+        outcome = LoopOutcome(best.attempt, best, history, self._meets(best, require_all))
         report = {
             "history": [asdict(r) for r in history], "best_attempt": best.attempt,
-            "met_threshold": outcome.met_threshold, "threshold": self.settings.pass_threshold,
+            "met_threshold": outcome.met_threshold, "threshold": 1.0 if require_all else self.settings.pass_threshold,
             "max_retries": self.max_retries, "triage_totals": dict(totals),
         }
         if interrupted is not None:
@@ -202,6 +203,7 @@ class TestFixLoop:
             StageError: Suite generation failed, or a retry stopped after restoring the best.
         """
         dependencies = plan.get("dependencies", [])
+        require_all = file_owner(plan, PROJECT_TEST_SCRIPT) is not None
         # Establish a measured baseline before allowing either agent to edit a failed project.
         try:
             await self._prepare(plan)
@@ -215,15 +217,31 @@ class TestFixLoop:
 
         try:
             for attempt in range(1, self.max_retries + 1):
-                if self._meets(record):
+                if self._meets(record, require_all):
                     break
                 # Reinspect the current app: a previous coding fix may have changed its API.
                 self._event("Triaging failures against the requirements", attempt)
                 implemented = extract_public_interface(self.store.project_dir, plan["package"])
-                triage = await self.testing_agent.triage(
-                    plan, implemented, summary, attempt, past_verdicts, disputes,
-                )
-                verdicts = triage["verdicts"]
+                if not record.valid_suite and not summary.failures:
+                    report = self.store.read_json(f"reports/test_{record.snapshot_label}.json")
+                    problems = report["audit_problems"]
+                    command = report["command"]
+                    if command["exit_code"] not in (0, 1) or not summary.has_junit_report:
+                        problems = [*problems, {"problem": (
+                            f'Pytest exited {command["exit_code"]}; timed out: {command["timed_out"]}; '
+                            f'JUnit report: {summary.has_junit_report}. '
+                            + (command["stderr"] or command["stdout"])[-4000:]
+                        )}]
+                    await self.testing_agent.extend_suite(
+                        plan, implemented, record.collected,
+                        max(0, self.settings.min_tests - record.collected), problems,
+                    )
+                    verdicts = []
+                else:
+                    triage = await self.testing_agent.triage(
+                        plan, implemented, summary, attempt, past_verdicts, disputes,
+                    )
+                    verdicts = triage["verdicts"]
                 counts = Counter(v["classification"] for v in verdicts)
                 totals.update(counts)
                 past_verdicts.extend({**v, "attempt": attempt} for v in verdicts)
@@ -240,12 +258,12 @@ class TestFixLoop:
                 record, summary = await self._measure(attempt, dict(counts), dependencies)
                 history.append(record)
         except asyncio.CancelledError:
-            self._finish(history, totals, interrupted="test_loop")
+            self._finish(history, totals, interrupted="test_loop", require_all=require_all)
             raise
         except Exception as exc:
             # Even the latest measured snapshot can differ from a half-written retry.
             stage = exc.stage if isinstance(exc, StageError) else "test_loop"
-            self._finish(history, totals, interrupted=stage)
+            self._finish(history, totals, interrupted=stage, require_all=require_all)
             raise StageError("test_loop", f"Test repair interrupted: {exc}", cause=exc) from exc
 
-        return self._finish(history, totals)
+        return self._finish(history, totals, require_all=require_all)

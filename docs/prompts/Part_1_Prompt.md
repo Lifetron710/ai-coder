@@ -11,7 +11,6 @@ requirements.txt, .env.example, .gitignore, pytest.ini, runs/.gitkeep (say "empt
 - requirements.txt: the packages from the Tech stack (lower bounds only), with a header comment.
 - .env.example (commented):
   ```
-  DEEPSEEK_MODEL=deepseek-flash
   DEEPSEEK_API_KEY=
   DEEPSEEK_API_KEY_BACKUP=
   ```

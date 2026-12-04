@@ -1,4 +1,4 @@
-# Author: <STUDENT_1_NAME> | Student ID: <STUDENT_1_ID>
+# Author: Tony Yuxiang Pan | Student ID: 11233108
 # Project: SWE 119 AI Coder (swe119-ai-coder)
 # File: ai_coder/usage.py — Account for model requests and provider-reported tokens.
 """Per-run usage reports for the shared instrumented model client."""
@@ -49,12 +49,12 @@ class UsageTracker:
         # The provider's total takes precedence, even if zero. A component sum can
         # only use the counts actually supplied. Prompt length is never a token estimate.
         tokens = rec.total_tokens
-        has_usage = any(count is not None for count in (tokens, rec.prompt_tokens, rec.output_tokens))
+        complete_usage = tokens is not None or (rec.prompt_tokens is not None and rec.output_tokens is not None)
         if tokens is None:
             tokens = (rec.prompt_tokens or 0) + (rec.output_tokens or 0)
 
         details = asdict(rec)
-        if rec.status == "ok" and not has_usage:
+        if rec.status == "ok" and not complete_usage:
             details["status"] = "ok_no_usage"
         with self._lock:
             for totals, name in ((self._models, rec.model_id), (self._agents, rec.agent),

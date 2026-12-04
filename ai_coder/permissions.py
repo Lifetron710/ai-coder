@@ -1,4 +1,4 @@
-# Author: <STUDENT_1_NAME> | Student ID: <STUDENT_1_ID>
+# Author: Nanfang Yang | Student ID: 14544976
 # Project: SWE 119 AI Coder (swe119-ai-coder)
 # File: ai_coder/permissions.py — Define which run-relative artifacts each agent owns.
 """Portable artifact path matching and role policy for the MCP handoff."""

@@ -19,7 +19,7 @@ Open the local URL printed by Streamlit. Saved runs are viewable without credent
 
 ### Set up DeepSeek
 
-Copy `.env.example` to `.env` and set `DEEPSEEK_API_KEY` to your own key. Set `DEEPSEEK_API_KEY_BACKUP` only if you have a second key. The default model is `deepseek-flash`. Set `DEEPSEEK_MODEL` to use another model.
+Copy `.env.example` to `.env` and set `DEEPSEEK_API_KEY` to your own key. Set `DEEPSEEK_API_KEY_BACKUP` only if you have a second key. All agents use `deepseek-v4-pro`.
 
 Run `python scripts/check_setup.py` to check setup. Add `--ping` to test the key with a live request.
 
@@ -85,13 +85,15 @@ python scripts/smoke_e2e.py
 
 The smoke test uses a self-contained Score Board fixture, real MCP handoffs, and `FakeTransport` to exercise generation and repair. The default command cleans up the temporary artifacts. `--keep` prints a temporary run path for inspection. Its usage numbers are scripted. The test checks that configured fixture labels account for the reported calls and tokens, whichever labels the backend selects.
 
-To replay a run from a fresh checkout, the checkout must contain the full Runner and the selected run must be present under `runs/`. Substitute a saved run ID.
+Use [Daily_Digest_Spec.md](docs/specs/Daily_Digest_Spec.md) for new Daily Digest runs.
+
+Replay the saved Daily Digest from the repository root:
 
 ```sh
-python scripts/run_project.py <run-id> --no-save
+python scripts/run_project.py 20261203-221540-33aa85 --no-save
 ```
 
-The Runner executes `example.py` and pytest in the generated project directory without making model calls. Omit `--no-save` to update the reports. Check the generated README for application launch and dependency instructions. Runs and snapshots are ignored by default. A clean-checkout demo replay still needs an approved, reviewed run in the submission repository. Use a targeted run exception and keep snapshots out of the archive.
+Replay uses fixtures and does not need an API key. This saved run used DeepSeek Pro and passed 11 of 13 tests (84.6%), above the 80% threshold. The replay prints each failed test and returns the pytest exit code. Omit `--no-save` to update the reports.
 
 ### Troubleshooting
 
@@ -102,11 +104,11 @@ The Runner executes `example.py` and pytest in the generated project directory w
 
 ## Group 3
 
-| Student Name     | Student ID | GitHub      | Work                                                                     |
-| ---------------- | ---------- | ----------- | ------------------------------------------------------------------------ |
-| Tony Yuxiang Pan | 11233108   | Lifetron710 | MCP setup, model usage, DeepSeek backend, coordinator, and testing agent |
-| Minh Tan Do      | 13874884   | Yowleer     | Planning, coding agents, worker pool, and plan schema                    |
-| Helin Yin        | 96091720   | ChrisBigYin | Example smoke test, GUI test plan fix, and MCP integration fixes         |
-| Nanfang Yang     | 14544976   | Nanfang3025 | Streamlit GUI, document input, sample briefs, and demo tools             |
+| Name | Student ID | GitHub | Work |
+| --- | --- | --- | --- |
+| Tony Yuxiang Pan | 11233108 | Lifetron710 | Configuration, DeepSeek backend, key pool, usage tracking, run store, and setup checks |
+| Minh Tan Do | 13874884 | Yowleer | Orchestrator planning, coding agents, worker pool, prompts, plan schema, and project dependencies |
+| Helin Yin | 96091720 | ChrisBigYin | Subprocess runner, testing agent, test-and-repair loop, AST code inspection, and offline replay |
+| Nanfang Yang | 14544976 | Nanfang3025 | Streamlit GUI, document ingestion, coordinator pipeline, MCP server/client & permissions, and smoke test |
 
 Share the repo with Dr. Zimmermann, Yunyan Ding, and Ha Na Cho. Put Group3 in the GitHub repo name and in the ZIP, MP4, and PDF file names. Each person also submits the peer evaluation.

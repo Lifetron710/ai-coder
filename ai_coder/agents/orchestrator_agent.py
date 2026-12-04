@@ -12,7 +12,7 @@ from typing import Any, ClassVar
 from ai_coder.agents.base import BaseAgent
 from ai_coder.agents.prompts import ORCHESTRATOR_SYSTEM, build_orchestrator_prompt
 from ai_coder.events import StageError
-from ai_coder.llm_client import InvalidModelOutput, LLMError
+from ai_coder.llm_client import LLMError
 from ai_coder.mcp_client import HandoffError
 from ai_coder.plan_schema import PROJECT_TEST_SCRIPT, file_owner, render_build_plan_md, validate_build_plan
 
@@ -70,58 +70,33 @@ class OrchestratorAgent(BaseAgent):
 
         prompt = build_orchestrator_prompt(brief)
         requires_project_tests = re.search(
-            rf"(?<![\w./\\-]){re.escape(PROJECT_TEST_SCRIPT)}(?![\w./\\-])", brief
+            rf"(?<![\w./\\-]){re.escape(PROJECT_TEST_SCRIPT)}(?![\w/\\-]|\.\w)", brief
         ) is not None
+        brief_text = " ".join(brief.split())
 
         def validate(plan: Any) -> list[str]:
-            """Require the brief's project-level test command to have a coding task owner."""
             errors = validate_build_plan(plan)
-            if not errors and requires_project_tests and not file_owner(plan, PROJECT_TEST_SCRIPT):
+            if not isinstance(plan, dict):
+                return errors
+            requirements = plan.get("requirements")
+            if isinstance(requirements, list):
+                for requirement in requirements:
+                    if not isinstance(requirement, dict):
+                        continue
+                    quote = requirement.get("source_quote")
+                    if isinstance(quote, str) and quote.strip() and " ".join(quote.split()) not in brief_text:
+                        errors.append(f'{requirement.get("id")} source_quote must be copied from the brief. Use a short exact excerpt.')
+            if requires_project_tests and not file_owner(plan, PROJECT_TEST_SCRIPT):
                 errors.append(f"Assign {PROJECT_TEST_SCRIPT} to a coding task as required by the brief.")
             return errors
 
-        # First call uses generate_json's built-in 1-round repair; if still invalid,
-        # run one additional explicit repair request listing the validator errors.
         try:
-            plan_obj = await self.ask_json(
-                ORCHESTRATOR_SYSTEM,
-                prompt,
-                validator=validate,
+            plan_obj, _ = await self.llm.generate_json(
+                agent=self.name, system_instruction=ORCHESTRATOR_SYSTEM,
+                prompt=prompt, validator=validate, max_repairs=2,
             )
-        except LLMError as first_err:
-            if not isinstance(first_err, InvalidModelOutput):
-                raise StageError(
-                    "orchestrator",
-                    f"Orchestrator failed: {first_err.detail}",
-                    cause=first_err,
-                ) from first_err
-            self.log_event("orchestrator_explicit_repair", prior_error=first_err.detail)
-            repair_prompt = (
-                f"{prompt}\n\n"
-                "The previous build plan failed schema validation with these errors:\n"
-                f"{first_err.detail}\n\n"
-                "Fix EVERY listed error and return ONLY the corrected `build_plan.json` object."
-            )
-            try:
-                plan_obj, repair_res = await self.llm.generate_json(
-                    agent=self.name,
-                    system_instruction=ORCHESTRATOR_SYSTEM,
-                    prompt=repair_prompt,
-                    validator=validate,
-                    max_repairs=0,
-                )
-                self.log_event(
-                    "orchestrator_explicit_repair_done",
-                    call_id=repair_res.call_id,
-                    key_label=repair_res.key_label,
-                    total_tokens=repair_res.total_tokens,
-                )
-            except LLMError as exc:
-                raise StageError(
-                    "orchestrator",
-                    f"Orchestrator could not produce a valid build plan after repair: {exc.detail}",
-                    cause=exc,
-                ) from exc
+        except LLMError as exc:
+            raise StageError("orchestrator", f"Orchestrator failed: {exc.detail}", cause=exc) from exc
 
         plan_obj = self._normalize_plan(plan_obj)
         post_errors = validate(plan_obj)

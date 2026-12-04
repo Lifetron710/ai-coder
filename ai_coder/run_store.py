@@ -1,4 +1,4 @@
-# Author: <STUDENT_1_NAME> | Student ID: <STUDENT_1_ID>
+# Author: Tony Yuxiang Pan | Student ID: 11233108
 # Project: SWE 119 AI Coder (swe119-ai-coder)
 # File: ai_coder/run_store.py — Manage run artifacts, logs and project snapshots.
 """Filesystem storage shared by the coordinator and its MCP servers."""

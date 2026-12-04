@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>The Guardian - Science</title>
+    <link>https://www.theguardian.com/science</link>
+    <description>The Guardian - Science</description>
+    <item>
+      <title>New battery breakthrough promises longer lasting phones</title>
+      <link>https://www.theguardian.com/science/2024/dec/02/new-battery-breakthrough</link>
+      <description>Researchers have developed a new battery material that could significantly extend the life of consumer electronics. The breakthrough was announced at a conference in London.</description>
+      <pubDate>Mon, 02 Dec 2024 10:15:00 GMT</pubDate>
+      <guid>https://www.theguardian.com/science/2024/dec/02/new-battery-breakthrough</guid>
+    </item>
+    <item>
+      <title>Astronomers discover a new exoplanet in the habitable zone</title>
+      <link>https://www.theguardian.com/science/2024/dec/02/new-exoplanet-habitable-zone</link>
+      <description>A team of astronomers has identified a new exoplanet that may have conditions suitable for liquid water. The planet orbits a nearby red dwarf star.</description>
+      <pubDate>Mon, 02 Dec 2024 08:45:00 GMT</pubDate>
+      <guid>https://www.theguardian.com/science/2024/dec/02/new-exoplanet-habitable-zone</guid>
+    </item>
+    <item>
+      <title>Climate report warns of accelerating sea level rise</title>
+      <link>https://www.theguardian.com/science/2024/dec/01/climate-report-sea-level-rise</link>
+      <description>A new international climate assessment says sea levels are rising faster than previously thought. The report calls for urgent action to reduce emissions.</description>
+      <pubDate>Sun, 01 Dec 2024 18:30:00 GMT</pubDate>
+      <guid>https://www.theguardian.com/science/2024/dec/01/climate-report-sea-level-rise</guid>
+    </item>
+  </channel>
+</rss>

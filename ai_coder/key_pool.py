@@ -1,4 +1,4 @@
-# Author: <STUDENT_1_NAME> | Student ID: <STUDENT_1_ID>
+# Author: Tony Yuxiang Pan | Student ID: 11233108
 # Project: SWE 119 AI Coder (swe119-ai-coder)
 # File: ai_coder/key_pool.py — Select a personal DeepSeek key for each request.
 """Primary-first key selection with monotonic cooldowns for parallel coding workers."""

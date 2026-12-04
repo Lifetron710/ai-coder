@@ -1,4 +1,4 @@
-# Author: <STUDENT_1_NAME> | Student ID: <STUDENT_1_ID>
+# Author: Tony Yuxiang Pan | Student ID: 11233108
 # Project: SWE 119 AI Coder (swe119-ai-coder)
 # File: ai_coder/config.py — Load run settings and prepare child process environments.
 """Configuration shared by the CLI, coordinator, agents, and runner."""
@@ -87,7 +87,7 @@ def load_settings(require_keys: bool = True) -> Settings:
     if require_keys and not keys:
         raise ValueError("Set DEEPSEEK_API_KEY in the environment or .env. DEEPSEEK_API_KEY_BACKUP is optional.")
     return Settings(
-        model_id=_env_value("DEEPSEEK_MODEL") or "deepseek-flash",
+        model_id="deepseek-v4-pro",
         api_keys=tuple(keys), repo_root=repo_root, runs_dir=repo_root / "runs",
         **_numeric_overrides(),
     )

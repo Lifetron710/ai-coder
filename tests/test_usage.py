@@ -1,4 +1,4 @@
-# Author: <STUDENT_1_NAME> | Student ID: <STUDENT_1_ID>
+# Author: Tony Yuxiang Pan | Student ID: 11233108
 # Project: SWE 119 AI Coder (swe119-ai-coder)
 # File: tests/test_usage.py — Verify request accounting and provider behavior offline.
 """Exercise usage through the same client used by the agents."""
@@ -204,7 +204,7 @@ def mock_deepseek(monkeypatch: pytest.MonkeyPatch):
     (401, (False, False, True)),
     (403, (False, False, True)),
     (502, (True, False, False)),
-    (402, (False, False, False)),
+    (402, (False, False, True)),
     (422, (False, False, False)),
     (400, (False, False, False)),
 ])
@@ -294,3 +294,22 @@ def test_chat_failover_and_usage(settings, tmp_path, monkeypatch, mock_deepseek)
     assert [call["status"] for call in calls] == ["error", "error_unknown_usage", "ok"]
     assert tracker.partial_call_ids() == [calls[1]["call_id"]]
     assert tracker.usage_report() == {"offline": {"numApiCalls": 3, "totalTokens": 8}}
+
+
+def test_balance_failover_preserves_partial_usage(settings, tmp_path, mock_deepseek) -> None:
+    choices = [{"message": {"content": "ready"}}]
+    requests = mock_deepseek(
+        (402, {}),
+        (200, {"choices": choices, "usage": {"prompt_tokens": 15}}),
+    )
+    tracker = UsageTracker(tmp_path)
+
+    async def scenario():
+        async with aclosing(DeepSeekTransport()) as transport:
+            return await ask(InstrumentedLLMClient(settings, tracker, transport=transport))
+
+    result = asyncio.run(scenario())
+    assert result.key_label == "backup"
+    assert len(requests) == 2
+    assert tracker.usage_report() == {"offline": {"numApiCalls": 2, "totalTokens": 15}}
+    assert tracker.partial_call_ids() == [result.call_id]

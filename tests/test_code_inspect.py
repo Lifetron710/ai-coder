@@ -1,4 +1,4 @@
-# Author: <STUDENT_3_NAME> | Student ID: <STUDENT_3_ID>
+# Author: Helin Yin | Student ID: 96091720
 # Project: SWE 119 AI Coder (swe119-ai-coder)
 # File: tests/test_code_inspect.py — Exercise static contract and test-suite analysis.
 """Regression tests for extracting APIs and auditing generated pytest suites."""
@@ -132,3 +132,22 @@ def test_audit_still_rejects_urllib_network_access() -> None:
     ):
         problems = audit_test_source("tests/test_url.py", source, set())
         assert any(issue["problem"] == "Network module: urllib" for issue in problems)
+
+
+def test_audit_resolves_local_test_helpers(tmp_path: Path) -> None:
+    from ai_coder.code_inspect import audit_tests
+
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "conftest.py").write_text("def make_article():\n    return 'news'\n")
+    (tests / "test_digest.py").write_text(
+        "from tests.conftest import make_article\n"
+        "from conftest import make_article as local_article\n"
+        "def test_digest():\n    assert make_article() == local_article()\n"
+    )
+    assert audit_tests(tmp_path) == []
+
+    helper = tests / "local_helper.py"
+    helper.write_text("import socket\n")
+    assert any(item["file"] == "tests/local_helper.py" and item["problem"] == "Network module: socket"
+               for item in audit_tests(tmp_path))

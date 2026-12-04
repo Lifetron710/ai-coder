@@ -5,7 +5,7 @@ Record one MP4 showing a complete run with the team's assigned functional requir
 ## Prepare the recording
 
 - Use the integrated checkout with a working Coordinator, Testing Agent and Runner. Set up the team's chosen backend using its `.env.example` and a permitted personal key. Verify a live run before recording. Keep the key and local `.env` out of the recording.
-- Prepare the team's assigned **Daily Digest** functional requirements, including the expected category selection, ranking, and output behavior. The [bundled sample](../examples/daily_digest_requirements.md) is useful for rehearsal. Use the team's actual assigned brief in the graded recording.
+- Upload [Daily_Digest_Spec.md](specs/Daily_Digest_Spec.md). Use fixture mode when showing the generated app offline.
 - Use a genuine run's execution results and saved model usage for the recording. Score Board smoke runs using `FakeTransport` are offline verification.
 - Start Streamlit from the integrated repository as described in the [README](../README.md). Zoom the browser so requirements, progress, code, and test counts are legible. Keep the generated run ID visible where possible.
 

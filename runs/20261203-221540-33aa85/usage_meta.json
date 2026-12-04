@@ -1,0 +1,128 @@
+{
+  "partial": false,
+  "partial_call_ids": [],
+  "by_agent": {
+    "orchestrator_agent": {
+      "numApiCalls": 1,
+      "totalTokens": 8912
+    },
+    "coding_agent_2": {
+      "numApiCalls": 2,
+      "totalTokens": 15445
+    },
+    "coding_agent_1": {
+      "numApiCalls": 4,
+      "totalTokens": 45930
+    },
+    "testing_agent": {
+      "numApiCalls": 1,
+      "totalTokens": 26891
+    }
+  },
+  "calls": [
+    {
+      "call_id": "orchestrator_agent-855c0627",
+      "timestamp": "2026-12-04T06:16:34.117436+00:00",
+      "agent": "orchestrator_agent",
+      "model_id": "deepseek-v4-pro",
+      "key_label": "primary",
+      "attempt": 1,
+      "status": "ok",
+      "prompt_tokens": 3101,
+      "output_tokens": 5811,
+      "total_tokens": 8912,
+      "error": null
+    },
+    {
+      "call_id": "coding_agent_2-61ada221",
+      "timestamp": "2026-12-04T06:16:51.538380+00:00",
+      "agent": "coding_agent_2",
+      "model_id": "deepseek-v4-pro",
+      "key_label": "primary",
+      "attempt": 1,
+      "status": "ok",
+      "prompt_tokens": 6148,
+      "output_tokens": 986,
+      "total_tokens": 7134,
+      "error": null
+    },
+    {
+      "call_id": "coding_agent_2-3607c1e3",
+      "timestamp": "2026-12-04T06:17:18.473859+00:00",
+      "agent": "coding_agent_2",
+      "model_id": "deepseek-v4-pro",
+      "key_label": "primary",
+      "attempt": 1,
+      "status": "ok",
+      "prompt_tokens": 6316,
+      "output_tokens": 1995,
+      "total_tokens": 8311,
+      "error": null
+    },
+    {
+      "call_id": "coding_agent_1-82741338",
+      "timestamp": "2026-12-04T06:17:18.740871+00:00",
+      "agent": "coding_agent_1",
+      "model_id": "deepseek-v4-pro",
+      "key_label": "primary",
+      "attempt": 1,
+      "status": "ok",
+      "prompt_tokens": 6429,
+      "output_tokens": 1983,
+      "total_tokens": 8412,
+      "error": null
+    },
+    {
+      "call_id": "coding_agent_1-d325ca22",
+      "timestamp": "2026-12-04T06:17:53.521288+00:00",
+      "agent": "coding_agent_1",
+      "model_id": "deepseek-v4-pro",
+      "key_label": "primary",
+      "attempt": 1,
+      "status": "ok",
+      "prompt_tokens": 9714,
+      "output_tokens": 3060,
+      "total_tokens": 12774,
+      "error": null
+    },
+    {
+      "call_id": "coding_agent_1-e68efcac",
+      "timestamp": "2026-12-04T06:18:32.016761+00:00",
+      "agent": "coding_agent_1",
+      "model_id": "deepseek-v4-pro",
+      "key_label": "primary",
+      "attempt": 1,
+      "status": "ok",
+      "prompt_tokens": 8572,
+      "output_tokens": 3208,
+      "total_tokens": 11780,
+      "error": null
+    },
+    {
+      "call_id": "coding_agent_1-056ff874",
+      "timestamp": "2026-12-04T06:19:15.880143+00:00",
+      "agent": "coding_agent_1",
+      "model_id": "deepseek-v4-pro",
+      "key_label": "primary",
+      "attempt": 1,
+      "status": "ok",
+      "prompt_tokens": 8061,
+      "output_tokens": 4903,
+      "total_tokens": 12964,
+      "error": null
+    },
+    {
+      "call_id": "testing_agent-dcf33b6b",
+      "timestamp": "2026-12-04T06:20:05.726271+00:00",
+      "agent": "testing_agent",
+      "model_id": "deepseek-v4-pro",
+      "key_label": "primary",
+      "attempt": 1,
+      "status": "ok",
+      "prompt_tokens": 21366,
+      "output_tokens": 5525,
+      "total_tokens": 26891,
+      "error": null
+    }
+  ]
+}

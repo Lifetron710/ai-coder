@@ -1,4 +1,4 @@
-# Author: <STUDENT_3_NAME> | Student ID: <STUDENT_3_ID>
+# Author: Nanfang Yang | Student ID: 14544976
 # Project: SWE 119 AI Coder (swe119-ai-coder)
 # File: ai_coder/coordinator.py — Coordinate generation, testing and replay.
 """Public async and synchronous entry points for generating one project."""
@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -17,9 +17,9 @@ from .config import Settings
 from .events import ProgressCallback, ProgressEvent, StageError, emit
 from .llm_client import InstrumentedLLMClient, Transport
 from .mcp_client import ArtifactClient
-from .plan_schema import file_owner
+from .plan_schema import PROJECT_TEST_SCRIPT, file_owner
 from .run_store import RunStore, safe_join
-from .runner import integration_check, run_project
+from .runner import ExecutionResult, integration_check, run_project
 from .test_loop import TestFixLoop
 from .usage import UsageTracker
 from .worker_pool import CodingWorkerPool
@@ -78,6 +78,7 @@ def _traceback_owner(plan: dict, output: str, project_dir: Path) -> str | None:
     failed_event_loop = next((part for part in tracebacks if _EVENT_LOOP_ERROR.search(part)), "")
     for candidate in (failed_sdk_import, failed_event_loop, output):
         frames = re.findall(r"""(?:File |compiling )['"]([^'"]+)['"]""", candidate)
+        frames.extend(re.findall(r"(?m)^\s*([^\r\n]+?\.py):\d+\b", candidate))
         for frame in reversed(frames):
             try:
                 path = (project_dir / frame).resolve().relative_to(project_dir).as_posix()
@@ -88,20 +89,60 @@ def _traceback_owner(plan: dict, output: str, project_dir: Path) -> str | None:
     return None
 
 
+def _generated_test_owners(plan: dict, output: str, project_dir: Path) -> list[str]:
+    names = set(re.findall(r"(?m)^(?:FAILED|ERROR) [^\n]*?::(test_\w+)", output))
+    if not names:
+        return []
+    definitions = re.compile(r"(?m)^\s*(?:async )?def (" + "|".join(sorted(names)) + r")\s*\(")
+    owners = []
+    for task in plan["tasks"]:
+        for path in task["files"]:
+            if path.endswith(".py"):
+                try:
+                    source = safe_join(project_dir, path).read_text(encoding="utf-8")
+                except (OSError, ValueError):
+                    continue
+                if definitions.search(source):
+                    owners.append(path)
+    return owners
+
+
 def _integration_fixes(plan: dict, report: dict, project_dir: Path) -> list[dict]:
     """Route each failed command to the deepest owned project frame in its traceback."""
     project_dir = project_dir.resolve()
     evidence: dict[str, list[str]] = {}
     for path in report["missing_files"]:
         evidence.setdefault(path, []).append(f"Missing required file: {path}")
-    for command in ("compile", "import", "example"):
+    for command in ("compile", "import", "example", "release"):
+        if command not in report:
+            continue
         result = report[command]
         if result["exit_code"] == 0:
             continue
         output = f"{command} failed:\n{result['stdout']}\n{result['stderr']}"
         owner_paths = _package_launch_owners(plan, output, project_dir)
+        if command == "release":
+            owner_paths.extend(_generated_test_owners(plan, output, project_dir))
+            traceback_owner = _traceback_owner(plan, output, project_dir)
+            if traceback_owner:
+                owner_paths.append(traceback_owner)
         if not owner_paths:
-            owner_paths = [_traceback_owner(plan, output, project_dir) or "example.py"]
+            if "Traceback (most recent call last):" in output and not (
+                _EVENT_LOOP_ERROR.search(output) or "No module named 'mcp.server." in output
+            ):
+                previous = ""
+                for traceback in output.split("Traceback (most recent call last):"):
+                    if not previous.rstrip().endswith((
+                        "The above exception was the direct cause of the following exception:",
+                        "During handling of the above exception, another exception occurred:",
+                    )):
+                        owner = _traceback_owner(plan, traceback, project_dir)
+                        if owner and owner not in owner_paths:
+                            owner_paths.append(owner)
+                    previous = traceback
+            if not owner_paths:
+                fallback = PROJECT_TEST_SCRIPT if command == "release" else "example.py"
+                owner_paths = [_traceback_owner(plan, output, project_dir) or fallback]
         if command == "example" and _EVENT_LOOP_ERROR.search(result["stderr"]):
             evidence.setdefault("example.py", []).append(
                 "Keep the MCP session in its async task and call the sync workflow with "
@@ -115,8 +156,47 @@ def _integration_fixes(plan: dict, report: dict, project_dir: Path) -> list[dict
         if diagnostics:
             items.append({"id": f"integration-{task['id']}", "kind": "integration",
                           "files": task["files"], "reports": [], "error_output": "\n".join(dict.fromkeys(diagnostics)),
-                          "context_files": [entry["module"] for entry in plan["public_interface"]]})
+                          "context_files": list(dict.fromkeys(
+                              [entry["module"] for entry in plan["public_interface"]]
+                              + [path for owner in plan["tasks"] for path in owner["files"]
+                                 if "fixtures" in path.split("/")]
+                          ))})
     return items
+
+
+async def _final_execution(plan: dict, store: RunStore, pool: CodingWorkerPool,
+                           settings: Settings) -> ExecutionResult:
+    execution = await asyncio.to_thread(run_project, store.run_dir, settings)
+    for attempt in range(settings.max_integration_fixes):
+        release = execution.release_check
+        if release is None or release.exit_code == 0 or execution.tests.exit_code or execution.example.exit_code:
+            break
+        items = _integration_fixes(plan, {"missing_files": [], "release": asdict(release)},
+                                   store.project_dir)
+        if not items:
+            break
+        snapshot = f"before_release_fix_{attempt + 1}"
+        store.snapshot_project(snapshot)
+        try:
+            fixes = await pool.run_fixes(plan, items, stage="finalize")
+            if not any(fix["changed_files"] for fix in fixes):
+                break
+            replay = asyncio.create_task(asyncio.to_thread(run_project, store.run_dir, settings))
+            try:
+                revised = await asyncio.shield(replay)
+            except asyncio.CancelledError:
+                await asyncio.gather(replay, return_exceptions=True)
+                raise
+        except BaseException:
+            store.restore_snapshot(snapshot)
+            raise
+        if revised.example.exit_code or revised.tests.exit_code or revised.summary.passed < execution.summary.passed:
+            store.write_json(f"reports/rejected_release_fix_{attempt + 1}.json", asdict(revised))
+            store.restore_snapshot(snapshot)
+            execution = await asyncio.to_thread(run_project, store.run_dir, settings)
+            break
+        execution = revised
+    return execution
 
 
 class Coordinator:
@@ -168,7 +248,9 @@ class Coordinator:
                 items = _integration_fixes(plan, report, store.project_dir)
                 if attempt == self.settings.max_integration_fixes or not items:
                     raise StageError(stage, "Integration checks failed. See reports/integration_check.json.")
-                await pool.run_fixes(plan, items, stage=stage)
+                fixes = await pool.run_fixes(plan, items, stage=stage)
+                if not any(fix["changed_files"] for fix in fixes):
+                    raise StageError(stage, "Integration repair made no changes. See reports/integration_check.json.")
 
             transition("testing")
             async with artifacts("testing") as client:
@@ -179,7 +261,7 @@ class Coordinator:
                 outcome = await loop.run(plan)
             best_attempt, pass_rate = outcome.best_attempt, outcome.best.pass_rate
             transition("finalize")
-            execution = await asyncio.to_thread(run_project, store.run_dir, self.settings)
+            execution = await _final_execution(plan, store, pool, self.settings)
             if execution.example.exit_code:
                 raise StageError(stage, "The final example failed. See execution_output.txt.")
             pass_rate = execution.summary.pass_rate
@@ -195,6 +277,8 @@ class Coordinator:
             message = str(exc) or type(exc).__name__
             # A retry may have stopped after restoring an earlier snapshot.
             summary = store.read_json("reports/test_loop_summary.json", {})
+            if not isinstance(summary, dict):
+                summary = {}
             best_attempt = summary.get("best_attempt", best_attempt)
             for record in summary.get("history", []):
                 if record["attempt"] == best_attempt:

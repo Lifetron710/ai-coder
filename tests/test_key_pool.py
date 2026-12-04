@@ -1,4 +1,4 @@
-# Author: <STUDENT_1_NAME> | Student ID: <STUDENT_1_ID>
+# Author: Tony Yuxiang Pan | Student ID: 11233108
 # Project: SWE 119 AI Coder (swe119-ai-coder)
 # File: tests/test_key_pool.py — Verify key scheduling and configuration without credentials.
 """Exercise the shared scheduler, environment boundary, and progress events offline."""
@@ -18,16 +18,16 @@ from ai_coder.key_pool import KeyPool, NoKeyAvailableError
 KEYS = [("primary", "dummy-main-value"), ("backup", "dummy-spare-value")]
 
 
-def test_default_model_is_flash(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_model_is_pro(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Load the default without reading the developer's local model override."""
     monkeypatch.setattr(config, "__file__", str(tmp_path / "ai_coder" / "config.py"))
-    monkeypatch.delenv("DEEPSEEK_MODEL", raising=False)
+    monkeypatch.setenv("DEEPSEEK_MODEL", "old-model")
     monkeypatch.setenv("GEMINI_MODEL", "old-model")
     monkeypatch.setenv("GEMINI_API_KEY", "old-key")
     for name in ("DEEPSEEK_API_KEY", "DEEPSEEK_API_KEY_BACKUP"):
         monkeypatch.delenv(name, raising=False)
     settings = config.load_settings(require_keys=False)
-    assert settings.model_id == "deepseek-flash"
+    assert settings.model_id == "deepseek-v4-pro"
     assert settings.api_keys == ()
 
 
@@ -98,7 +98,7 @@ def test_settings_precedence_placeholders_and_warnings(
     assert settings.api_keys == (("primary", "local-test-value"),)
     assert settings.repo_root == tmp_path and settings.runs_dir == tmp_path / "runs"
     assert (settings.model_id, settings.max_test_retries, settings.mcp_timeout_s) == (
-        "team-model", 0, 30.0
+        "deepseek-v4-pro", 0, 30.0
     )
     assert "AI_CODER_MCP_TIMEOUT_S" in caplog.text
     assert "sensitive-invalid-value" not in caplog.text

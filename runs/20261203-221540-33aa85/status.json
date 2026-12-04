@@ -1,0 +1,12 @@
+{
+  "failed_stage": null,
+  "best_attempt": 0,
+  "pass_rate": 0.8461538461538461,
+  "partial_usage": false,
+  "run_id": "20261203-221540-33aa85",
+  "created": "2026-12-04T06:15:40.546669+00:00",
+  "updated": "2026-12-04T06:20:07.101861+00:00",
+  "state": "succeeded",
+  "stage": "finalize",
+  "message": "Returned attempt 0 with 11/13 tests passing."
+}

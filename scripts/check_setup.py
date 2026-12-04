@@ -1,4 +1,4 @@
-# Author: <STUDENT_1_NAME> | Student ID: <STUDENT_1_ID>
+# Author: Tony Yuxiang Pan | Student ID: 11233108
 # Project: SWE 119 AI Coder (swe119-ai-coder)
 # File: scripts/check_setup.py — Check dependencies, personal keys, and optional connectivity.
 """Run from the checkout with python scripts/check_setup.py [--ping]."""

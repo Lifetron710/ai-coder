@@ -1,0 +1,44 @@
+{
+  "ok": true,
+  "missing_files": [],
+  "compile": {
+    "cmd": [
+      "/Users/dasein/Downloads/sanitycheck119/ai-coder/.venv/bin/python",
+      "-m",
+      "compileall",
+      "-q",
+      "-f",
+      "--invalidation-mode",
+      "checked-hash",
+      "."
+    ],
+    "exit_code": 0,
+    "stdout": "",
+    "stderr": "",
+    "duration_s": 0.03266641599475406,
+    "timed_out": false
+  },
+  "import": {
+    "cmd": [
+      "/Users/dasein/Downloads/sanitycheck119/ai-coder/.venv/bin/python",
+      "-c",
+      "import daily_digest"
+    ],
+    "exit_code": 0,
+    "stdout": "",
+    "stderr": "",
+    "duration_s": 0.022705082985339686,
+    "timed_out": false
+  },
+  "example": {
+    "cmd": [
+      "/Users/dasein/Downloads/sanitycheck119/ai-coder/.venv/bin/python",
+      "example.py"
+    ],
+    "exit_code": 0,
+    "stdout": "1. New battery breakthrough promises longer lasting phones\n   Published: 2024-12-02T10:15:00+00:00\n   Summary: Researchers have developed a new battery material that could significantly extend the life of consumer electronics\n   Sources:\n     - https://www.bbc.co.uk/news/science-environment-12345678\n     - https://www.theguardian.com/science/2024/dec/02/new-battery-breakthrough\n     - https://www.bbc.co.uk/news/technology-45678901\n     - https://www.theguardian.com/technology/2024/dec/02/new-battery-breakthrough\n\n2. Astronomers discover a new exoplanet in the habitable zone\n   Published: 2024-12-02T08:45:00+00:00\n   Summary: A team of astronomers has identified a new exoplanet that may have conditions suitable for liquid water\n   Sources:\n     - https://www.bbc.co.uk/news/science-environment-23456789\n     - https://www.theguardian.com/science/2024/dec/02/new-exoplanet-habitable-zone\n\n3. Major social media platform announces new privacy controls\n   Published: 2024-12-02T07:30:00+00:00\n   Summary: The company says the new settings will give users more control over their personal data\n   Sources:\n     - https://www.bbc.co.uk/news/technology-56789012\n     - https://www.theguardian.com/technology/2024/dec/02/social-media-privacy-controls\n\n",
+    "stderr": "",
+    "duration_s": 0.0451467499951832,
+    "timed_out": false
+  }
+}

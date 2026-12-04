@@ -1,4 +1,4 @@
-# Author: <STUDENT_3_NAME> | Student ID: <STUDENT_3_ID>
+# Author: Helin Yin | Student ID: 96091720
 # Project: SWE 119 AI Coder (swe119-ai-coder)
 # File: scripts/run_project.py — Replay the example and tests from a saved run.
 """Replay a generated project using its local fixtures."""
@@ -31,7 +31,7 @@ def main() -> int:
         parser.exit(2, f"{exc}\nAvailable runs: {available or '(none)'}\n")
     result = run_project(store.run_dir, settings, save=not args.no_save)
     print(format_execution(result, settings.pass_threshold), end="")
-    return result.exit_code
+    return result.exit_code or int(not result.meets_threshold)
 
 
 if __name__ == "__main__":

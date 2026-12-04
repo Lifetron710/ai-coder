@@ -49,6 +49,7 @@ class TestSummary:
     skipped: int
     pass_rate: float
     failures: list[dict]
+    has_junit_report: bool = True
 
 
 @dataclass
@@ -191,7 +192,8 @@ def _case_id(case: ET.Element, modules: dict[str, str]) -> str:
     # Depending on pytest's rootdir, classname can include ancestor directories.
     # Collection errors in xunit2 use the dotted module itself as the case name.
     dotted = "." + (classname or name) + "."
-    for module, path in modules.items():
+    for module in sorted(modules, key=len, reverse=True):
+        path = modules[module]
         _, match, after = dotted.rpartition("." + module + ".")
         if match:
             if not classname:
@@ -213,24 +215,21 @@ def _summary(passed: int, failed: int, errors: int, skipped: int, failures: list
 
 
 def _read_junit(path: Path, project_dir: Path) -> TestSummary:
-    """Count testcases individually, including collection and fixture errors."""
+    """Count each pytest node once, keeping its most severe outcome."""
     root = ET.parse(path).getroot()
     modules = {
         ".".join(source.relative_to(project_dir).with_suffix("").parts): source.relative_to(project_dir).as_posix()
         for source in (project_dir / "tests").rglob("*.py")
     }
-    passed = failed = errors = skipped = 0
+    passed: set[str] = set()
+    skipped: set[str] = set()
     failures: dict[str, dict] = {}
     for case in root.iter("testcase"):
+        test_id = _case_id(case, modules)
         detail = case.find("error")
         if detail is None:
             detail = case.find("failure")
         if detail is not None:
-            if detail.tag == "error":
-                errors += 1
-            else:
-                failed += 1
-            test_id = _case_id(case, modules)
             message = detail.get("message", "")
             traceback = "".join(detail.itertext())
             # A failure followed by a teardown error produces two JUnit cases
@@ -247,10 +246,17 @@ def _read_junit(path: Path, project_dir: Path) -> TestSummary:
                 evidence["message"] += "\n" + message
                 evidence["traceback"] = _limit_output(evidence["traceback"] + "\n\n" + traceback, 4096)
         elif case.find("skipped") is not None:
-            skipped += 1
+            skipped.add(test_id)
         else:
-            passed += 1
-    return _summary(passed, failed, errors, skipped, list(failures.values()))
+            passed.add(test_id)
+    errors = sum(item["kind"] == "error" for item in failures.values())
+    return _summary(
+        len(passed - skipped - failures.keys()),
+        len(failures) - errors,
+        errors,
+        len(skipped - failures.keys()),
+        list(failures.values()),
+    )
 
 
 def _summary_from_output(command: CommandResult) -> TestSummary:
@@ -282,6 +288,7 @@ def run_tests(project_dir: Path, junit_path: Path, timeout_s: int) -> tuple[Comm
         summary = _read_junit(junit_path, project_dir)
     except (FileNotFoundError, ET.ParseError):
         summary = _summary_from_output(command)
+        summary.has_junit_report = False
     return command, summary
 
 
@@ -324,7 +331,7 @@ def integration_check(project_dir: Path, package: str, settings: Settings) -> di
 def valid_suite(command: CommandResult, summary: TestSummary, min_tests: int,
                 audit_problems: list[dict]) -> bool:
     """A grade requires a complete run of enough tests with a clean audit."""
-    return (summary.collected >= min_tests and not audit_problems
+    return (summary.has_junit_report and summary.collected >= min_tests and not audit_problems
             and not command.timed_out and command.exit_code in (0, 1))
 
 

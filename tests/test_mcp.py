@@ -1,4 +1,4 @@
-# Author: <STUDENT_1_NAME> | Student ID: <STUDENT_1_ID>
+# Author: Nanfang Yang | Student ID: 14544976
 # Project: SWE 119 AI Coder (swe119-ai-coder)
 # File: tests/test_mcp.py — Exercise role boundaries and artifact handoffs over real stdio.
 """Offline tests for the bundled role-bound MCP server and client."""

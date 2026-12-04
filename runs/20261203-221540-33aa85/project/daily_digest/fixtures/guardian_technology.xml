@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>The Guardian - Technology</title>
+    <link>https://www.theguardian.com/technology</link>
+    <description>The Guardian - Technology</description>
+    <item>
+      <title>New battery breakthrough promises longer lasting phones</title>
+      <link>https://www.theguardian.com/technology/2024/dec/02/new-battery-breakthrough</link>
+      <description>Researchers have developed a new battery material that could significantly extend the life of consumer electronics. The breakthrough was announced at a conference in London.</description>
+      <pubDate>Mon, 02 Dec 2024 09:30:00 GMT</pubDate>
+      <guid>https://www.theguardian.com/technology/2024/dec/02/new-battery-breakthrough</guid>
+    </item>
+    <item>
+      <title>Major social media platform announces new privacy controls</title>
+      <link>https://www.theguardian.com/technology/2024/dec/02/social-media-privacy-controls</link>
+      <description>The company says the new settings will give users more control over their personal data. Privacy advocates have cautiously welcomed the move.</description>
+      <pubDate>Mon, 02 Dec 2024 07:30:00 GMT</pubDate>
+      <guid>https://www.theguardian.com/technology/2024/dec/02/social-media-privacy-controls</guid>
+    </item>
+    <item>
+      <title>Quantum computing startup raises record funding round</title>
+      <link>https://www.theguardian.com/technology/2024/dec/01/quantum-computing-startup-funding</link>
+      <description>The startup plans to use the investment to build a commercial quantum computer. Experts say the technology is still years away from widespread use.</description>
+      <pubDate>Sun, 01 Dec 2024 17:00:00 GMT</pubDate>
+      <guid>https://www.theguardian.com/technology/2024/dec/01/quantum-computing-startup-funding</guid>
+    </item>
+  </channel>
+</rss>

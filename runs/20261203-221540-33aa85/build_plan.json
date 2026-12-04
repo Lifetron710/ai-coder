@@ -1,0 +1,589 @@
+{
+  "project_name": "Daily Digest",
+  "package": "daily_digest",
+  "summary": "A runnable Python application that fetches BBC News and The Guardian RSS feeds for Science and Technology, filters articles to the last 24 hours in UTC, deduplicates and groups stories, ranks them deterministically, and presents Brief or Standard summaries through a Streamlit page, an offline example, and a pytest suite.",
+  "requirements": [
+    {
+      "id": "REQ-01",
+      "text": "Accept Science, Technology, or both. Fetch only feeds for the chosen categories and show only those categories in the digest.",
+      "source_quote": "DD-01 | Accept Science, Technology, or both. Fetch only feeds for the chosen categories and show only those categories in the digest.",
+      "priority": "must"
+    },
+    {
+      "id": "REQ-02",
+      "text": "Use BBC News and The Guardian RSS feeds. Use publisher-provided descriptions for summaries. Show a warning for an unavailable feed and keep results from the remaining feeds.",
+      "source_quote": "DD-02 | Use BBC News and The Guardian RSS feeds. Use publisher-provided descriptions for summaries. Show a warning for an unavailable feed and keep results from the remaining feeds.",
+      "priority": "must"
+    },
+    {
+      "id": "REQ-03",
+      "text": "Include only articles published in the last 24 hours as of the recorded run time. Include the exact cutoff, exclude future timestamps, and compare times in UTC.",
+      "source_quote": "DD-03 | Include only articles published in the last 24 hours as of the recorded run time. Include the exact cutoff, exclude future timestamps, and compare times in UTC.",
+      "priority": "must"
+    },
+    {
+      "id": "REQ-04",
+      "text": "Deduplicate repeated URLs. Group matching headlines after case and punctuation normalization. Keep the distinct source links for each story.",
+      "source_quote": "DD-04 | Deduplicate repeated URLs. Group matching headlines after case and punctuation normalization. Keep the distinct source links for each story.",
+      "priority": "must"
+    },
+    {
+      "id": "REQ-05",
+      "text": "Rank stories by distinct publisher count, then newest publication time, then normalized headline. Apply the reader's story limit after ranking.",
+      "source_quote": "DD-05 | Rank stories by distinct publisher count, then newest publication time, then normalized headline. Apply the reader's story limit after ranking.",
+      "priority": "must"
+    },
+    {
+      "id": "REQ-06",
+      "text": "Brief shows one available summary sentence. Standard shows up to three available sentences. Prefer the newest article's description and keep source links in both modes.",
+      "source_quote": "DD-06 | Brief shows one available summary sentence. Standard shows up to three available sentences. Prefer the newest article's description and keep source links in both modes.",
+      "priority": "must"
+    },
+    {
+      "id": "REQ-07",
+      "text": "Reject missing categories, invalid story limits, and invalid detail settings with a clear message. Show an explanation when no eligible stories remain.",
+      "source_quote": "DD-07 | Reject missing categories, invalid story limits, and invalid detail settings with a clear message. Show an explanation when no eligible stories remain.",
+      "priority": "must"
+    },
+    {
+      "id": "REQ-08",
+      "text": "Make live and fixture mode available in the Streamlit page. Both use the same parsing, filtering, ranking, and summary code. Bundle fixtures and a fixed reference time for repeatable offline operation.",
+      "source_quote": "DD-08 | Make live and fixture mode available in the Streamlit page. Both use the same parsing, filtering, ranking, and summary code. Bundle fixtures and a fixed reference time for repeatable offline operation.",
+      "priority": "must"
+    },
+    {
+      "id": "REQ-09",
+      "text": "Include a non-interactive example.py that prints a fixture digest and exits successfully. Include a README with setup, Streamlit launch, example, and pytest commands.",
+      "source_quote": "DD-09 | Include a non-interactive `example.py` that prints a fixture digest and exits successfully. Include a README with setup, Streamlit launch, example, and pytest commands.",
+      "priority": "must"
+    }
+  ],
+  "assumptions": [
+    {
+      "id": "ASM-01",
+      "text": "The fixed reference time for fixture mode is stored as a UTC ISO-8601 string in a bundled JSON fixture and injected into the filtering function.",
+      "req_ids": [
+        "REQ-03",
+        "REQ-08"
+      ]
+    },
+    {
+      "id": "ASM-02",
+      "text": "Publisher-provided descriptions are split into sentences using a simple period-based splitter; empty descriptions produce no summary sentences.",
+      "req_ids": [
+        "REQ-02",
+        "REQ-06"
+      ]
+    },
+    {
+      "id": "ASM-03",
+      "text": "Headline normalization removes punctuation and collapses whitespace, then lowercases the result for grouping.",
+      "req_ids": [
+        "REQ-04"
+      ]
+    },
+    {
+      "id": "ASM-04",
+      "text": "The Streamlit page uses a radio selector for categories (Science, Technology, Both), a number input for story limit, and a radio selector for detail (Brief, Standard).",
+      "req_ids": [
+        "REQ-01",
+        "REQ-07"
+      ]
+    },
+    {
+      "id": "ASM-05",
+      "text": "Feed URLs are defined as constants in a feeds module and are the only live network endpoints.",
+      "req_ids": [
+        "REQ-01",
+        "REQ-02"
+      ]
+    },
+    {
+      "id": "ASM-06",
+      "text": "The root app.py is a thin Streamlit wrapper that imports the package and calls the same digest pipeline used by example.py and tests.",
+      "req_ids": [
+        "REQ-08",
+        "REQ-09"
+      ]
+    }
+  ],
+  "edge_cases": [
+    {
+      "id": "EDGE-01",
+      "text": "An article exactly 24 hours before the recorded run time is included.",
+      "expected_behavior": "The article passes the time filter because the cutoff is inclusive.",
+      "req_ids": [
+        "REQ-03"
+      ]
+    },
+    {
+      "id": "EDGE-02",
+      "text": "An article with a timestamp in the future is excluded.",
+      "expected_behavior": "The article is filtered out and does not appear in the digest.",
+      "req_ids": [
+        "REQ-03"
+      ]
+    },
+    {
+      "id": "EDGE-03",
+      "text": "Two articles share the same URL.",
+      "expected_behavior": "Only one copy is kept, and its source link appears once.",
+      "req_ids": [
+        "REQ-04"
+      ]
+    },
+    {
+      "id": "EDGE-04",
+      "text": "Two articles have headlines that differ only by punctuation or case.",
+      "expected_behavior": "They are grouped into one story with distinct source links.",
+      "req_ids": [
+        "REQ-04"
+      ]
+    },
+    {
+      "id": "EDGE-05",
+      "text": "One feed is unavailable or times out.",
+      "expected_behavior": "A warning is recorded and articles from the remaining feeds are still processed.",
+      "req_ids": [
+        "REQ-02"
+      ]
+    },
+    {
+      "id": "EDGE-06",
+      "text": "No eligible articles remain after filtering.",
+      "expected_behavior": "The digest returns an empty result with a human-readable explanation.",
+      "req_ids": [
+        "REQ-07"
+      ]
+    },
+    {
+      "id": "EDGE-07",
+      "text": "Story limit is outside 1 to 5, categories are missing, or detail is not Brief/Standard.",
+      "expected_behavior": "A clear validation error is raised or displayed.",
+      "req_ids": [
+        "REQ-07"
+      ]
+    },
+    {
+      "id": "EDGE-08",
+      "text": "A description contains fewer sentences than requested by the detail mode.",
+      "expected_behavior": "All available sentences are used, up to the mode maximum.",
+      "req_ids": [
+        "REQ-06"
+      ]
+    }
+  ],
+  "io_formats": [
+    {
+      "name": "Article",
+      "description": "A normalized article record parsed from an RSS item.",
+      "example": "{\"headline\": \"New battery breakthrough\", \"url\": \"https://example.com/story\", \"published_utc\": \"2025-01-01T12:00:00+00:00\", \"description\": \"First sentence. Second sentence.\", \"publisher\": \"BBC News\", \"category\": \"Science\"}"
+    },
+    {
+      "name": "DigestStory",
+      "description": "A grouped and ranked story ready for display.",
+      "example": "{\"headline\": \"New battery breakthrough\", \"normalized_headline\": \"new battery breakthrough\", \"publisher_count\": 2, \"newest_published_utc\": \"2025-01-01T12:00:00+00:00\", \"source_links\": [\"https://example.com/story\", \"https://example.org/story\"], \"summary_sentences\": [\"First sentence.\", \"Second sentence.\"]}"
+    },
+    {
+      "name": "DigestResult",
+      "description": "The final digest returned to the UI or example.",
+      "example": "{\"stories\": [{\"headline\": \"New battery breakthrough\", \"published_utc\": \"2025-01-01T12:00:00+00:00\", \"summary\": \"First sentence.\", \"source_links\": [\"https://example.com/story\"]}], \"warnings\": [], \"explanation\": null}"
+    }
+  ],
+  "public_interface": [
+    {
+      "module": "daily_digest/models.py",
+      "name": "Article",
+      "kind": "class",
+      "signature": "class Article",
+      "behavior": "Immutable dataclass representing a normalized RSS article with headline, url, published_utc, description, publisher, and category.",
+      "raises": [],
+      "req_ids": [
+        "REQ-02",
+        "REQ-03",
+        "REQ-04"
+      ]
+    },
+    {
+      "module": "daily_digest/models.py",
+      "name": "DigestStory",
+      "kind": "class",
+      "signature": "class DigestStory",
+      "behavior": "Immutable dataclass representing a grouped story with headline, normalized headline, publisher count, newest publication time, source links, and summary sentences.",
+      "raises": [],
+      "req_ids": [
+        "REQ-04",
+        "REQ-05",
+        "REQ-06"
+      ]
+    },
+    {
+      "module": "daily_digest/models.py",
+      "name": "DigestResult",
+      "kind": "class",
+      "signature": "class DigestResult",
+      "behavior": "Immutable dataclass representing the final digest with stories, warnings, and an optional explanation for an empty result.",
+      "raises": [],
+      "req_ids": [
+        "REQ-02",
+        "REQ-07"
+      ]
+    },
+    {
+      "module": "daily_digest/feeds.py",
+      "name": "FEED_URLS",
+      "kind": "class",
+      "signature": "class FEED_URLS",
+      "behavior": "Mapping of category to publisher feed URLs for BBC News and The Guardian.",
+      "raises": [],
+      "req_ids": [
+        "REQ-01",
+        "REQ-02"
+      ]
+    },
+    {
+      "module": "daily_digest/parser.py",
+      "name": "parse_feed",
+      "kind": "function",
+      "signature": "def parse_feed(xml_text: str, publisher: str, category: str) -> list[Article]",
+      "behavior": "Parse an RSS XML string into Article objects, skipping items with missing or invalid headline, URL, or timestamp.",
+      "raises": [
+        "ValueError: when XML is malformed"
+      ],
+      "req_ids": [
+        "REQ-02",
+        "REQ-03"
+      ]
+    },
+    {
+      "module": "daily_digest/fetcher.py",
+      "name": "fetch_feed",
+      "kind": "function",
+      "signature": "def fetch_feed(url: str, timeout: float = 10.0) -> str",
+      "behavior": "Fetch an RSS feed over HTTP with a finite timeout and return the response text.",
+      "raises": [
+        "RuntimeError: when the request fails or times out"
+      ],
+      "req_ids": [
+        "REQ-02"
+      ]
+    },
+    {
+      "module": "daily_digest/filtering.py",
+      "name": "filter_recent_articles",
+      "kind": "function",
+      "signature": "def filter_recent_articles(articles: list[Article], now_utc: datetime, hours: int = 24) -> list[Article]",
+      "behavior": "Return articles published within the last 24 hours inclusive of the exact cutoff, excluding future timestamps, comparing in UTC.",
+      "raises": [
+        "ValueError: when hours < 1"
+      ],
+      "req_ids": [
+        "REQ-03"
+      ]
+    },
+    {
+      "module": "daily_digest/dedupe.py",
+      "name": "deduplicate_and_group",
+      "kind": "function",
+      "signature": "def deduplicate_and_group(articles: list[Article]) -> list[DigestStory]",
+      "behavior": "Deduplicate repeated URLs, group matching headlines after case and punctuation normalization, and keep distinct source links for each story.",
+      "raises": [],
+      "req_ids": [
+        "REQ-04"
+      ]
+    },
+    {
+      "module": "daily_digest/ranking.py",
+      "name": "rank_stories",
+      "kind": "function",
+      "signature": "def rank_stories(stories: list[DigestStory]) -> list[DigestStory]",
+      "behavior": "Rank stories by distinct publisher count descending, then newest publication time descending, then normalized headline ascending.",
+      "raises": [],
+      "req_ids": [
+        "REQ-05"
+      ]
+    },
+    {
+      "module": "daily_digest/summarize.py",
+      "name": "summarize_story",
+      "kind": "function",
+      "signature": "def summarize_story(story: DigestStory, detail: str) -> DigestStory",
+      "behavior": "Attach one summary sentence for Brief or up to three for Standard, preferring the newest article's description and keeping source links.",
+      "raises": [
+        "ValueError: when detail is not 'Brief' or 'Standard'"
+      ],
+      "req_ids": [
+        "REQ-06"
+      ]
+    },
+    {
+      "module": "daily_digest/digest.py",
+      "name": "build_digest",
+      "kind": "function",
+      "signature": "def build_digest(categories: list[str], story_limit: int, detail: str, now_utc: datetime, feed_loader: Callable[[str], str] | None = None) -> DigestResult",
+      "behavior": "Validate inputs, fetch and parse only selected category feeds, filter to the last 24 hours, deduplicate and group, rank, summarize, apply the story limit, and return a DigestResult with warnings or an empty explanation.",
+      "raises": [
+        "ValueError: when categories are missing or invalid",
+        "ValueError: when story_limit is not between 1 and 5",
+        "ValueError: when detail is not Brief or Standard"
+      ],
+      "req_ids": [
+        "REQ-01",
+        "REQ-02",
+        "REQ-03",
+        "REQ-04",
+        "REQ-05",
+        "REQ-06",
+        "REQ-07"
+      ]
+    },
+    {
+      "module": "daily_digest/fixtures.py",
+      "name": "load_fixture_articles",
+      "kind": "function",
+      "signature": "def load_fixture_articles(path: str | Path | None = None) -> list[Article]",
+      "behavior": "Load bundled fixture articles from JSON, resolving the default path relative to the package location.",
+      "raises": [
+        "FileNotFoundError: when the fixture file is missing"
+      ],
+      "req_ids": [
+        "REQ-08"
+      ]
+    },
+    {
+      "module": "daily_digest/fixtures.py",
+      "name": "load_fixture_reference_time",
+      "kind": "function",
+      "signature": "def load_fixture_reference_time(path: str | Path | None = None) -> datetime",
+      "behavior": "Load the fixed UTC reference time from the bundled fixture metadata.",
+      "raises": [
+        "FileNotFoundError: when the fixture file is missing"
+      ],
+      "req_ids": [
+        "REQ-08"
+      ]
+    }
+  ],
+  "external_services": [
+    {
+      "name": "BBC News Science RSS",
+      "fixture": "daily_digest/fixtures/bbc_science.xml",
+      "live_strategy": "urllib.request with timeout, launch command only"
+    },
+    {
+      "name": "BBC News Technology RSS",
+      "fixture": "daily_digest/fixtures/bbc_technology.xml",
+      "live_strategy": "urllib.request with timeout, launch command only"
+    },
+    {
+      "name": "The Guardian Science RSS",
+      "fixture": "daily_digest/fixtures/guardian_science.xml",
+      "live_strategy": "urllib.request with timeout, launch command only"
+    },
+    {
+      "name": "The Guardian Technology RSS",
+      "fixture": "daily_digest/fixtures/guardian_technology.xml",
+      "live_strategy": "urllib.request with timeout, launch command only"
+    },
+    {
+      "name": "Fixture metadata",
+      "fixture": "daily_digest/fixtures/fixture_metadata.json",
+      "live_strategy": "bundled file only"
+    }
+  ],
+  "entry_point": {
+    "module": "daily_digest/__main__.py",
+    "launch_command": "python -m daily_digest --help"
+  },
+  "dependencies": [
+    "pytest",
+    "streamlit"
+  ],
+  "tasks": [
+    {
+      "id": "T1",
+      "title": "Core models and feed configuration",
+      "description": "Implement immutable dataclasses for Article, DigestStory, and DigestResult, and define the FEED_URLS mapping for BBC News and The Guardian Science and Technology feeds.",
+      "files": [
+        "daily_digest/models.py",
+        "daily_digest/feeds.py"
+      ],
+      "depends_on": [],
+      "interface_items": [
+        "Article",
+        "DigestStory",
+        "DigestResult",
+        "FEED_URLS"
+      ],
+      "req_ids": [
+        "REQ-01",
+        "REQ-02",
+        "REQ-04",
+        "REQ-05",
+        "REQ-06",
+        "REQ-07"
+      ],
+      "acceptance": [
+        "Article, DigestStory, and DigestResult are immutable dataclasses with the documented fields.",
+        "FEED_URLS contains exactly the four feed URLs from the brief."
+      ]
+    },
+    {
+      "id": "T2",
+      "title": "RSS parsing and HTTP fetching",
+      "description": "Implement parse_feed using the standard library XML parser and fetch_feed using urllib with a finite timeout.",
+      "files": [
+        "daily_digest/parser.py",
+        "daily_digest/fetcher.py"
+      ],
+      "depends_on": [
+        "T1"
+      ],
+      "interface_items": [
+        "parse_feed",
+        "fetch_feed"
+      ],
+      "req_ids": [
+        "REQ-02",
+        "REQ-03"
+      ],
+      "acceptance": [
+        "parse_feed skips items with missing or invalid headline, URL, or timestamp.",
+        "fetch_feed raises RuntimeError on timeout or HTTP failure."
+      ]
+    },
+    {
+      "id": "T3",
+      "title": "Filtering, deduplication, and ranking",
+      "description": "Implement time filtering with an inclusive 24-hour UTC cutoff, URL deduplication with headline normalization grouping, and deterministic ranking.",
+      "files": [
+        "daily_digest/filtering.py",
+        "daily_digest/dedupe.py",
+        "daily_digest/ranking.py"
+      ],
+      "depends_on": [
+        "T1"
+      ],
+      "interface_items": [
+        "filter_recent_articles",
+        "deduplicate_and_group",
+        "rank_stories"
+      ],
+      "req_ids": [
+        "REQ-03",
+        "REQ-04",
+        "REQ-05"
+      ],
+      "acceptance": [
+        "filter_recent_articles includes the exact cutoff and excludes future timestamps.",
+        "deduplicate_and_group keeps distinct source links for matching normalized headlines.",
+        "rank_stories orders by publisher count, newest time, then normalized headline."
+      ]
+    },
+    {
+      "id": "T4",
+      "title": "Summarization and digest orchestration",
+      "description": "Implement Brief and Standard summarization and the build_digest pipeline that validates inputs, loads feeds, and applies all processing stages.",
+      "files": [
+        "daily_digest/summarize.py",
+        "daily_digest/digest.py"
+      ],
+      "depends_on": [
+        "T2",
+        "T3"
+      ],
+      "interface_items": [
+        "summarize_story",
+        "build_digest"
+      ],
+      "req_ids": [
+        "REQ-01",
+        "REQ-02",
+        "REQ-03",
+        "REQ-04",
+        "REQ-05",
+        "REQ-06",
+        "REQ-07"
+      ],
+      "acceptance": [
+        "summarize_story returns one sentence for Brief and up to three for Standard.",
+        "build_digest validates categories, story limit, and detail with clear errors.",
+        "build_digest returns warnings for unavailable feeds and an explanation for an empty digest."
+      ]
+    },
+    {
+      "id": "T5",
+      "title": "Fixture loading and package entry point",
+      "description": "Implement fixture loading helpers and the package __main__.py entry point that can run the digest in fixture mode from the command line.",
+      "files": [
+        "daily_digest/fixtures.py",
+        "daily_digest/__main__.py",
+        "daily_digest/__init__.py"
+      ],
+      "depends_on": [
+        "T1",
+        "T4"
+      ],
+      "interface_items": [
+        "load_fixture_articles",
+        "load_fixture_reference_time"
+      ],
+      "req_ids": [
+        "REQ-08"
+      ],
+      "acceptance": [
+        "load_fixture_articles and load_fixture_reference_time resolve bundled fixture paths relative to the package.",
+        "python -m daily_digest --help exits successfully and documents fixture mode usage."
+      ]
+    },
+    {
+      "id": "T6",
+      "title": "Integration artifacts: Streamlit app, example, README, requirements, and fixtures",
+      "description": "Create the root app.py Streamlit wrapper, non-interactive example.py, README.md, requirements.txt, and all bundled RSS and metadata fixtures.",
+      "files": [
+        "app.py",
+        "example.py",
+        "README.md",
+        "requirements.txt",
+        "daily_digest/fixtures/bbc_science.xml",
+        "daily_digest/fixtures/bbc_technology.xml",
+        "daily_digest/fixtures/guardian_science.xml",
+        "daily_digest/fixtures/guardian_technology.xml",
+        "daily_digest/fixtures/fixture_metadata.json"
+      ],
+      "depends_on": [
+        "T5"
+      ],
+      "interface_items": [],
+      "req_ids": [
+        "REQ-08",
+        "REQ-09"
+      ],
+      "acceptance": [
+        "app.py imports the package with absolute imports and launches with python -m streamlit run app.py.",
+        "example.py prints a fixture digest and exits 0 without network access.",
+        "README.md includes setup, Streamlit launch, example, and pytest commands.",
+        "requirements.txt lists pytest and streamlit.",
+        "Bundled fixtures are valid RSS and metadata files used by example.py and tests."
+      ]
+    }
+  ],
+  "test_strategy": {
+    "target_count": 12,
+    "focus": [
+      "REQ-01 Science-only selection",
+      "REQ-01 both categories in one digest",
+      "REQ-05 story limit applied after ranking",
+      "REQ-06 Brief output with one sentence and a source link",
+      "REQ-06 Standard output with up to three sentences and source links",
+      "REQ-03 exact 24-hour boundary",
+      "REQ-03 exclusion of stale and future articles",
+      "REQ-04 deduplication of URLs and grouping of matching headlines",
+      "REQ-05 ranking by publisher count and deterministic tie-breaking",
+      "REQ-02 unavailable feed with a warning and surviving results",
+      "REQ-07 invalid input with a readable error",
+      "REQ-07 empty digest with an explanation",
+      "REQ-08 Streamlit AppTest opens root app.py, clicks Generate Digest in fixture mode, and checks a fixture headline is displayed without errors"
+    ]
+  }
+}
