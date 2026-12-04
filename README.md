@@ -102,11 +102,11 @@ The Runner executes `example.py` and pytest in the generated project directory w
 
 ## Group 3
 
-| GitHub | Work |
-| --- | --- |
-| Lifetron710 | MCP setup, model usage, DeepSeek backend, coordinator, and testing agent |
-| Yowleer | Planning, coding agents, worker pool, and plan schema |
-| ChrisBigYin | Example smoke test, GUI test plan fix, and MCP integration fixes |
-| Nanfang3025 | Streamlit GUI, document input, sample briefs, and demo tools |
+| Student Name     | Student ID | GitHub      | Work                                                                     |
+| ---------------- | ---------- | ----------- | ------------------------------------------------------------------------ |
+| Tony Yuxiang Pan | 11233108   | Lifetron710 | MCP setup, model usage, DeepSeek backend, coordinator, and testing agent |
+| Minh Tan Do      | 13874884   | Yowleer     | Planning, coding agents, worker pool, and plan schema                    |
+| Helin Yin        | 96091720   | ChrisBigYin | Example smoke test, GUI test plan fix, and MCP integration fixes         |
+| Nanfang Yang     | 14544976   | Nanfang3025 | Streamlit GUI, document input, sample briefs, and demo tools             |
 
 Share the repo with Dr. Zimmermann, Yunyan Ding, and Ha Na Cho. Put Group3 in the GitHub repo name and in the ZIP, MP4, and PDF file names. Each person also submits the peer evaluation.
