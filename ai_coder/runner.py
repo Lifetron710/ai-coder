@@ -147,38 +147,46 @@ def run_command(cmd: list[str], cwd: Path, timeout_s: int) -> CommandResult:
     timed_out = False
 
     try:
-        with subprocess.Popen(
-            argv,
-            cwd=cwd,
-            # Generated programs must never inherit model keys or credentials.
-            env=scrubbed_env({"PYTHONIOENCODING": "utf-8"}),
-            stdin=subprocess.PIPE if windows else subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            **group,
-        ) as process:
+        # Capture stdout/stderr via temporary files instead of PIPE so an escaped
+        # grandchild process cannot hold reader threads open past timeout on Windows.
+        with (
+            tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as out_file,
+            tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as err_file,
+            subprocess.Popen(
+                argv,
+                cwd=cwd,
+                # Generated programs must never inherit model keys or credentials.
+                env=scrubbed_env({"PYTHONIOENCODING": "utf-8"}),
+                stdin=subprocess.PIPE if windows else subprocess.DEVNULL,
+                stdout=out_file,
+                stderr=err_file,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                **group,
+            ) as process,
+        ):
             with _command_tree(process) as terminate:
+                if windows and process.stdin is not None:
+                    try:
+                        process.stdin.write("1")
+                        process.stdin.close()
+                    except OSError:
+                        pass
                 try:
-                    stdout, stderr = process.communicate(input="1" if windows else None, timeout=timeout_s)
-                except subprocess.TimeoutExpired as exc:
+                    process.wait(timeout=timeout_s)
+                except subprocess.TimeoutExpired:
                     timed_out = True
                     terminate()
                     try:
-                        stdout, stderr = process.communicate(timeout=2)
+                        process.wait(timeout=2)
                     except subprocess.TimeoutExpired:
                         process.kill()
-                        if process.stdout:
-                            process.stdout.close()
-                        if process.stderr:
-                            process.stderr.close()
                         process.wait(timeout=2)
-                        raw_out = exc.stdout or b""
-                        raw_err = exc.stderr or b""
-                        stdout = raw_out.decode("utf-8", errors="replace") if isinstance(raw_out, bytes) else raw_out
-                        stderr = raw_err.decode("utf-8", errors="replace") if isinstance(raw_err, bytes) else raw_err
+            out_file.seek(0)
+            stdout = out_file.read()
+            err_file.seek(0)
+            stderr = err_file.read()
     except OSError as error:
         return CommandResult(cmd, 1, "", str(error), monotonic() - start, False)
 
